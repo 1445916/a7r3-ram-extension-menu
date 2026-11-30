@@ -1,4 +1,4 @@
-﻿"""Shared ARM32 ELF wrapping helper (MIT)."""
+﻿"""Shared ARM32 ELF wrapping helper (GPL-3.0)."""
 import struct
 
 DEFAULT_ENTRY = 0x10100

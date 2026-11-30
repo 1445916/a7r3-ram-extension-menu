@@ -76,7 +76,7 @@
 
 ## 5. 风险自担与无关联声明
 
-- 本项目按 **“现状（AS IS）”** 提供，依据 [LICENSE](LICENSE)（MIT）不提供任何明示或暗示的担保。因使用、修改或调试本工具造成的设备死机、变砖、数据丢失、存储卡错误或硬件异常，由使用者自行承担全部责任。
+- 本项目按 **“现状（AS IS）”** 提供，依据 [LICENSE](LICENSE)（GPL-3.0）不提供任何明示或暗示的担保。因使用、修改或调试本工具造成的设备死机、变砖、数据丢失、存储卡错误或硬件异常，由使用者自行承担全部责任。
 - Sony、α / Alpha、ILCE-7RM3、α7R III 等均为 Sony Group Corporation 的注册商标。本项目为独立开源技术研究，与索尼公司没有任何从属、授权或合作关系。
 
 ---
@@ -86,4 +86,4 @@
 - **Camera Bricking / Hardware Damage / Voided Warranty — Use at Your Own Risk**: This project talks to undocumented camera interfaces (USB Service Mode, the live `im.elf` process, `/dev/mem`). Although it is designed to be Pure-RAM (writes only to `/tmp_bt` tmpfs), with no Flash writes and no `.text` patches, **it can still permanently brick your camera, damage hardware, corrupt calibration/NVRAM data or memory cards, lose data, and void Sony's warranty** (especially with software bugs, wrong firmware/model, power or USB loss during Service Mode, `--force`, or faulty modifications). The authors, maintainers and contributors accept **no liability whatsoever**. You use it entirely at your own risk.
 - **Experimental Status**: This repository is strictly for **research, education, and experimental development**. It may exhibit UI glitches, instability, or crashes during edge-case camera operations. Do **not** use it for critical or commercial shoots.
 - **No Firmware / No Proprietary Assets**: This repository distributes **zero** Sony firmware images, `.so` binaries, firmware-extracted layout payloads, or proprietary font bitmaps. Only original open-source tooling, C overlay SDK framework, and clean-room reverse-engineering notes are included. Users must supply their own legally obtained libraries locally (ignored via `.gitignore`).
-- **Contributions Welcome**: Secondary development, improvements, and bug fixes via Issues / PRs are warmly welcomed under the MIT license (see [CONTRIBUTING.md](CONTRIBUTING.md)); no proprietary firmware bytes may be committed.
+- **Contributions Welcome**: Secondary development, improvements, and bug fixes via Issues / PRs are warmly welcomed under the GPL-3.0 license (see [CONTRIBUTING.md](CONTRIBUTING.md)); no proprietary firmware bytes may be committed.

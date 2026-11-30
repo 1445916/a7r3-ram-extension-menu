@@ -333,7 +333,7 @@ def action_check(so_path: Path) -> int:
         from ram_loader.build_mem_writer import build_mem_writer_elf as _mw  # noqa: F401
         from ram_loader.build_show_hex import build_show_hex_elf as _sh  # noqa: F401
         helpers_ok = True
-        helpers_msg = "已内置 (MIT)"
+        helpers_msg = "已内置 (GPL-3.0)"
     except Exception as exc:
         helpers_ok = False
         helpers_msg = f"加载失败 ({exc})"

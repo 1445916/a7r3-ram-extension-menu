@@ -5,7 +5,7 @@
 [![Mode](https://img.shields.io/badge/Mode-Pure--RAM%20(%2Ftmp__bt)-brightgreen.svg)]()
 [![Windows](https://img.shields.io/badge/Windows-One--Click%20Auto%20Driver-0078D6.svg)]()
 [![Compliance](https://img.shields.io/badge/Firmware-Zero%20Proprietary%20Assets-blue.svg)]()
-[![License](https://img.shields.io/badge/License-MIT-green.svg)]()
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 面向 **Sony α7R III（ILCE-7RM3，目标固件 v3.10）** 的纯内存（Pure-RAM）动态拓展框架与自动化工具链。通过 USB Service Mode 将纯原创自研 `.so` 注入运行中的 `im.elf` 进程内存，在相机原厂 `MENU` 顶栏原生扩展出**第 7 大类「拓展菜单」**；全程**零 Flash / NAND 写入、零 `.text` 代码段补丁**，相机断电重启后 100% 恢复原厂状态。
 
@@ -189,7 +189,7 @@ a7r3-ram-extension-menu/
 ├── DISCLAIMER.md                      # 相机变砖免责声明、稳定性警告与合规声明（必读）
 ├── CONTRIBUTING.md                    # 二次开发、Issue 与 PR 规范（含安全红线）
 ├── CREDITS.md                         # 引用工程、外部依赖与协议完整清单
-├── LICENSE                            # MIT 开源协议与第三方随附工具说明
+├── LICENSE                            # GPLv3 开源协议与第三方随附工具说明
 ├── requirements.txt                   # Python 依赖清单
 ├── .env.example                       # 可选本机路径覆盖模板（按需复制为 .env.local）
 ├── .gitignore                         # 忽略 build/、.env.local、*.local.h、firmware/、experiments/ 等
@@ -212,7 +212,7 @@ a7r3-ram-extension-menu/
 │   ├── gen_dual_hud_payload.py        # 提取并校验 viewStlrec.uxc 生成运行时 dual_hud_payload.bin
 │   ├── gen_md3_assets.py              # （归档）仅 legacy MD3 使用
 │   ├── vendor/pmca/                   # 内置精简版 USB/Senser 通信层（ma1co/Sony-PMCA-RE, MIT）
-│   └── ram_loader/                    # 纯 RAM 注入助手（MIT 清洁室内置实现）
+│   └── ram_loader/                    # 纯 RAM 注入助手（清洁室内置实现）
 ├── mobile/                            # 手机注入方案（Android + Termux，免 root）
 │   ├── README.md                      # 手机端原理、安装、使用与故障排查
 │   ├── install.sh                     # Termux 一键安装（依赖 + 汇编器自检 + inject 命令）
@@ -247,7 +247,7 @@ a7r3-ram-extension-menu/
 
 - **[ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)**（`ma1co`，MIT）：USB Service Mode 握手、Senser 终端与文件读写底层通道；
 - **[pbatard/libwdi](https://github.com/pbatard/libwdi)**（LGPL-3.0）& **[mcuee/libusb-win32](https://github.com/mcuee/libusb-win32)**（GPL-3.0 / LGPL-3.0）：提供 Windows 一键自动换驱独立助手 `wdi-simple.exe`；
-- **[Bigrabbit057/sony-a7r3-creative-studio](https://github.com/Bigrabbit057/sony-a7r3-creative-studio)**（`Bigrabbit057`）：A7R3 双显 HUD 与显存结构研究参考（本项目均采用 MIT 清洁室重写，未复用其代码）；
+- **[Bigrabbit057/sony-a7r3-creative-studio](https://github.com/Bigrabbit057/sony-a7r3-creative-studio)**（`Bigrabbit057`）：A7R3 双显 HUD 与显存结构研究参考（本项目均采用清洁室重写，未复用其代码）；
 - **[Derek2011cc](https://github.com/Derek2011cc/A7M3-Firmware-QEMU-Boot-Experiment)**（*A7M3-Firmware-QEMU-Boot-Experiment* / *a7m3-QEMU-shell* / *a7m3-connect-shell*）与 **[chocotan](https://github.com/chocotan/a7c2-qemu)**（*a7c2-qemu* / *a7m3-qemu* / *zve10-qemu*）：QEMU 固件仿真、OSD 渲染与纯内存注入方法论参考；
 - **[robinshie/Sony_A7M3](https://github.com/robinshie/Sony_A7M3)**、**DavidBuchanan314**（*ILCE-7M4-RE*）、**Lost-week-1025**（*CXD90045-FPSU*）、**YuuLuo**（*a7c2-service-preload*）：Sony Alpha 分区、符号与服务模式先行研究；
 - **[LLVM / Clang + LLD](https://github.com/llvm/llvm-project)** 与 **[Keystone Engine](https://github.com/keystone-engine/keystone)**：ARMv7-A 交叉编译与远程跳板汇编工具链。
@@ -265,6 +265,12 @@ a7r3-ram-extension-menu/
 - [实机调试踩坑记录与根因分析 (docs/LESSONS_LEARNED.md)](docs/LESSONS_LEARNED.md)
 - [给 AI Agent 的环境准备与离线自检提示词 (docs/AGENT_PROMPT.md)](docs/AGENT_PROMPT.md)
 - [手机注入方案（Android + Termux，免 root）(mobile/README.md)](mobile/README.md)
+
+---
+
+## 开源协议
+
+本仓库原创代码与文档自本次协议变更起以 **[GPL-3.0](LICENSE)** 开源（此前已发布的版本仍按 MIT 提供，不可追溯撤回）。内置的 `tools/vendor/pmca/` 保留其上游 MIT 许可声明并按 GPL-3.0 组合分发；`tools/win_driver/wdi-simple.exe` 按上游 LGPL-3.0 / GPL-3.0 独立分发。完整第三方组件与依赖许可清单见 [CREDITS.md](CREDITS.md)。
 
 ---
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Windows temporary libusb-win32 driver manager for Sony A7R3 (MIT).
+"""Windows temporary libusb-win32 driver manager for Sony A7R3 (GPL-3.0).
 
 Temporarily binds `libusb-win32` (`libusb0`) to Sony Mass Storage (`054C:0BFF`)
 and Service Mode (`054C:0336` / `054C:02A9`) using bundled `wdi-simple.exe`

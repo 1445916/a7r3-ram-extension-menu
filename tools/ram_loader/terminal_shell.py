@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MIT clean-room BusyBox shell helper over SonySenserDevice USB terminal."""
+"""GPL-3.0 clean-room BusyBox shell helper over SonySenserDevice USB terminal."""
 from __future__ import annotations
 
 import re

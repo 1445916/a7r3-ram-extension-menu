@@ -11,7 +11,7 @@
 | 交叉编译 & 链接 | **LLVM/Clang 18.1.8 + LLD** (`clang`, `ld.lld`, `llvm-readelf`, `llvm-objdump`, `llvm-nm`) | 编译 freestanding ARMv7-A `.so` 与无 libc 静态助手 ELF，并进行 ELF 符号/重定位段自动化检查 |
 | 脚本与控制台 | **Python 3.10+** | 运行编译脚本、字模生成器、纯 RAM 注入器及交互式控制台（依赖见根目录 [requirements.txt](../requirements.txt)） |
 | 中文点阵生成 | **Pillow** (`PIL`) + 系统字体 | `tools/gen_md3_assets.py` 生成 4-bit 抗锯齿中文标签表 `src/md3_demo_labels.h`（Windows/macOS/Linux 自动探测） |
-| 远程注入与跳板 | **Keystone Engine** (`keystone-engine`) + **内置 MIT `tools/ram_loader/`** | 自包含生成 ARM `dlopen` 跳板、`/proc/<pid>/mem` (`ptrace` 自动回退) 写入器、流式十六进制读取器与终端命令封装 |
+| 远程注入与跳板 | **Keystone Engine** (`keystone-engine`) + **内置 `tools/ram_loader/`（GPL-3.0）** | 自包含生成 ARM `dlopen` 跳板、`/proc/<pid>/mem` (`ptrace` 自动回退) 写入器、流式十六进制读取器与终端命令封装 |
 | USB 通信层 | **内置精简版 `tools/vendor/pmca/`**（源自 [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE), MIT）+ `pyusb` / `pycryptodomex` | 通过 USB Service Mode 与相机建立 BusyBox 终端并传输文件至 `/tmp_bt`（已内置最小闭环，无需用户单独克隆） |
 | 音频转码 | **FFmpeg** (`ffmpeg`) | 将任意音乐/快门声转为机内兼容的 24 kHz 单声道 16-bit 未压缩 PCM `.wav` |
 | Windows 自动驱动工具 | `tools/win_usb_driver.py` + `tools/win_driver/wdi-simple.exe` (`pbatard/libwdi` LGPL-3.0) | Windows 端自动为 `054C:0BFF` / `0336` 临时安装 `libusb-win32`，注入完成后自动全部卸载恢复原生 `USBSTOR`（无需手动 Zadig） |

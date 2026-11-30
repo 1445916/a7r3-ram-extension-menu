@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MIT clean-room generator for local a7r3_dual_hud_payload.local.h.
+"""GPL-3.0 clean-room generator for local a7r3_dual_hud_payload.local.h.
 
 Reads Sony ILCE-7RM3 (A7R3 v3.10) `viewStlrec.uxc` either from a user's
 local firmware extraction or read-only from a connected camera over USB,

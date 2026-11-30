@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MIT clean-room ARM32 static ELF builder for target process memory writes."""
+"""GPL-3.0 clean-room ARM32 static ELF builder for target process memory writes."""
 from __future__ import annotations
 
 import os
