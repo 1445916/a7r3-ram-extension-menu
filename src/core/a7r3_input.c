@@ -44,6 +44,11 @@ static volatile int g_tp_tap_watch;
 static int g_tap_down;
 static unsigned g_tap_last_w1;
 
+#define KEY_WATCH_SZ 32u
+static struct a7r3_key_raw g_key_watch_ring[KEY_WATCH_SZ];
+static volatile unsigned g_kw_head, g_kw_tail;
+static volatile int g_key_watch;
+
 static void calibrate_touch(unsigned packed_xy, int *ox, int *oy);
 
 static volatile unsigned long *g_osal_got;
@@ -64,6 +69,7 @@ static volatile int g_ev_dial_shield;
 static volatile int g_ev_need_zero_sync[2];
 static volatile unsigned g_ev_getev_spoof_cnt;
 static volatile unsigned g_last_input_qid = QID_INPUT_MAIN;
+static volatile unsigned g_last_tp_qid = QID_TP_MAIN;
 static volatile unsigned g_ev_real_code;
 static volatile unsigned g_ev_real_w1;
 static volatile unsigned g_ev_real_w2;
@@ -74,6 +80,7 @@ static volatile int g_ev_real_valid_arr[2];
 static volatile int g_ev_log_pending;
 static volatile a7r3_ext_dismiss_cb g_ext_cb;
 static volatile a7r3_nonnative_cb g_nonnative_cb;
+static volatile a7r3_tp_sample_cb g_tp_sample_cb;
 static volatile unsigned g_ext_code;
 static volatile unsigned g_ext_status;
 static volatile int g_ext_pending;
@@ -140,9 +147,29 @@ static int is_display_switch_event(unsigned code)
            code == 0x70a6u || code == 0x70a7u || code == 0x70a8u || code == 0x70d1u;
 }
 
+static unsigned g_qid_spy[16];
+static unsigned g_qid_spy_n;
+
 static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
 {
     unsigned q = qid & 0x00ffffffu;
+
+    /* TEMP: report every distinct queue id we are asked to receive on, so a
+     * missing touch stream can be traced to a different queue. */
+    if (g_hook_active && g_qid_spy_n < 16u) {
+        unsigned i;
+        int known = 0;
+        for (i = 0u; i < g_qid_spy_n; i++) {
+            if (g_qid_spy[i] == q) {
+                known = 1;
+                break;
+            }
+        }
+        if (!known) {
+            g_qid_spy[g_qid_spy_n++] = q;
+            a7r3_log_hex("SDK_QID=", (unsigned long)q);
+        }
+    }
 
     if (!g_hook_active || (q != QID_INPUT_MAIN && q != QID_TP_MAIN))
         return g_orig_osal_rcv(qid, msg_out, timeout);
@@ -158,6 +185,18 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
         w = (const unsigned *)msg;
         if (q == QID_INPUT_MAIN) {
             g_last_input_qid = qid;
+            if (g_key_watch) {
+                unsigned kh = g_kw_head;
+                if ((kh - g_kw_tail) < KEY_WATCH_SZ) {
+                    struct a7r3_key_raw *e = &g_key_watch_ring[kh & (KEY_WATCH_SZ - 1u)];
+                    e->w0 = w[0];
+                    e->w1 = w[1];
+                    e->w2 = w[2];
+                    e->w3 = w[3];
+                    a7r3_dsb();
+                    g_kw_head = kh + 1u;
+                }
+            }
             if (is_ev_dial_code(w[0])) {
                 if (w[3] == EV_SYNTH_TAG) {
                     ((unsigned *)msg)[3] = 0u;
@@ -238,6 +277,7 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
             g_native_act_seq++;
             return rc;
         } else {
+            g_last_tp_qid = qid;
             if (g_swallow_touch) {
                 unsigned h = g_tp_head;
                 if ((h - g_tp_tail) < EVQ_SZ) {
@@ -253,6 +293,28 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                     g_osal_free_msg(qid, msg);
                     continue;
                 }
+            }
+            if (g_tp_sample_cb) {
+                /* Observe-only copy: the native message is still returned
+                 * unchanged to the stock handler below. */
+                a7r3_tp_sample_cb cb = g_tp_sample_cb;
+                struct a7r3_tp_sample sample;
+                sample.source = w[0];
+                sample.state = w[2];
+                sample.contact = w[3] & 0x0fu;
+                sample.ticks = (w[3] >> 16) & 0xffffu;
+                sample.raw_x = (int)(w[1] >> 16);
+                sample.raw_y = (int)(w[1] & 0xffffu);
+                /* Calibration walks native memory; keep it out of this
+                 * callback so the hook only copies four words. */
+                sample.x = 0;
+                sample.y = 0;
+                sample.ms = a7r3_now_ms();
+                sample.msg[0] = w[0];
+                sample.msg[1] = w[1];
+                sample.msg[2] = w[2];
+                sample.msg[3] = w[3];
+                cb(&sample);
             }
             if (g_tp_tap_watch) {
                 if ((w[2] == 1u || w[2] == 2u) && w[1] != 0xffffffffu) {
@@ -390,9 +452,8 @@ static int query_real_ev_dial(unsigned code, unsigned *out_w1, unsigned *out_w2)
     return 0;
 }
 
-static int send_input_msg4(unsigned w0, unsigned w1, unsigned w2, unsigned w3)
+static int send_input_msg_q(unsigned qid, unsigned w0, unsigned w1, unsigned w2, unsigned w3)
 {
-    unsigned qid = g_last_input_qid;
     void *msg = NULL;
     unsigned *w;
 
@@ -412,6 +473,21 @@ static int send_input_msg4(unsigned w0, unsigned w1, unsigned w2, unsigned w3)
         return -1;
     }
     return 0;
+}
+
+static int send_input_msg4(unsigned w0, unsigned w1, unsigned w2, unsigned w3)
+{
+    return send_input_msg_q(g_last_input_qid, w0, w1, w2, w3);
+}
+
+/* Inject one raw touch sample into the stock touch queue using the same 16-byte
+ * layout the OSAL delivers (w0 type, w1 x<<16|y, w2 state, w3 ticks<<16|contact).
+ * Used only by the on-camera experiment that tests a synthetic double-tap. */
+int a7r3_input_send_touch(unsigned w0, unsigned w1, unsigned w2, unsigned w3)
+{
+    if (!g_hook_active)
+        return -1;
+    return send_input_msg_q(g_last_tp_qid, w0, w1, w2, w3);
 }
 
 static void send_ev_synth(unsigned key_code, unsigned w1, unsigned w2)
@@ -492,6 +568,7 @@ void a7r3_input_remove(void)
     g_swallow_keys = 0;
     g_swallow_touch = 0;
     g_tp_tap_watch = 0;
+    g_tp_sample_cb = NULL;
     g_tap_down = 0;
     g_ev_dial_shield = 0;
     g_nonnative_cb = NULL;
@@ -724,6 +801,18 @@ static void calibrate_touch(unsigned packed_xy, int *ox, int *oy)
     *oy = y;
 }
 
+int a7r3_input_touch_calibrate(unsigned packed_xy, int *x, int *y)
+{
+    int cx = 0, cy = 0;
+
+    if (!x || !y)
+        return 0;
+    calibrate_touch(packed_xy, &cx, &cy);
+    *x = cx;
+    *y = cy;
+    return 1;
+}
+
 int a7r3_input_poll_touch(struct a7r3_touch_ev *out)
 {
     while (g_tp_tail != g_tp_head) {
@@ -773,6 +862,17 @@ int a7r3_input_send_key_click(unsigned key_code, unsigned hold_ms)
     return 0;
 }
 
+int a7r3_input_send_raw4(unsigned w0, unsigned w1, unsigned w2, unsigned w3)
+{
+    return send_input_msg4(w0, w1, w2, w3);
+}
+
+void a7r3_input_set_tp_sample_cb(a7r3_tp_sample_cb cb)
+{
+    g_tp_sample_cb = cb;
+    a7r3_dsb();
+}
+
 void a7r3_input_set_touch_tap_watch(int enable)
 {
     int on = enable ? 1 : 0;
@@ -800,5 +900,30 @@ int a7r3_input_poll_touch_tap(int *out_x, int *out_y)
         *out_x = e.x;
     if (out_y)
         *out_y = e.y;
+    return 1;
+}
+
+void a7r3_input_set_key_watch(int enable)
+{
+    int on = enable ? 1 : 0;
+    if (on == g_key_watch)
+        return;
+    g_key_watch = 0;
+    a7r3_dsb();
+    g_kw_tail = g_kw_head;
+    a7r3_dsb();
+    g_key_watch = on;
+    a7r3_dsb();
+}
+
+int a7r3_input_poll_key_raw(struct a7r3_key_raw *out)
+{
+    struct a7r3_key_raw e;
+    if (!out || g_kw_tail == g_kw_head)
+        return 0;
+    e = g_key_watch_ring[g_kw_tail & (KEY_WATCH_SZ - 1u)];
+    a7r3_dsb();
+    g_kw_tail++;
+    *out = e;
     return 1;
 }

@@ -25,6 +25,7 @@ load_local_env(SDK_DIR)
 # Core SDK layer: system calls, framebuffer, drawing, MD3 widgets, input hooks.
 CORE_SRCS = [
     CORE_DIR / "a7r3_sys.c",
+    CORE_DIR / "a7r3_mem.c",
     CORE_DIR / "a7r3_fb.c",
     CORE_DIR / "a7r3_draw.c",
     CORE_DIR / "a7r3_input.c",
@@ -34,6 +35,8 @@ CORE_SRCS = [
 MODULE_SRCS = [
     MODULES_DIR / "a7r3_dual_hud.c",
     MODULES_DIR / "a7r3_pb_focus.c",
+    MODULES_DIR / "a7r3_pb_pinch_core.c",
+    MODULES_DIR / "a7r3_pb_pinch.c",
     MODULES_DIR / "a7r3_shutter_sfx.c",
     MODULES_DIR / "a7r3_menu_touch.c",
     MODULES_DIR / "a7r3_native_tab7.c",

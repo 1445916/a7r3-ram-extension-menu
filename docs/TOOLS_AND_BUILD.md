@@ -92,7 +92,12 @@ python tools/build_addon.py --src src/entries/demo_native_tab7.c --out build/dem
 
 # 手动从本地 viewStlrec.uxc 或已连接相机只读生成受忽略的本地 Dual-HUD 载荷
 python tools/gen_dual_hud_payload.py --from-camera
+
+# 无 LLVM / 无 firmware/lib 时的兜底构建（zig 0.13+，产物同样写入 build/）
+python tools/build_addon_zig.py --zig /path/to/zig
 ```
+
+> 兜底脚本会用 `build/stubs-zig/` 里的 `SONAME` 桩库替代 `firmware/lib/*-2.11.2.so`，并在链接后删除 `DT_RELCOUNT`、隐藏 compiler_rt 导出、关闭 NEON 自动向量化；产物结构符合本工程的 ELF 校验，但依赖桩库链接，正式发布前建议仍用官方脚本在 LLVM 环境重编一次。细节见 [PB_PINCH.md](PB_PINCH.md) §9.1。
 
 ---
 
@@ -110,9 +115,9 @@ python tools/a7r3_addon_console.py download-so     # 单独从 GitHub Releases �
 python tools/a7r3_addon_console.py restore-driver  # 手动清除全部 Sony 临时 libusb-win32 驱动包并恢复原生 USBSTOR
 python tools/a7r3_addon_console.py check           # 离线检查 Python/环境变量/工具链/.so/驱动工具状态（无需连接相机）
 python tools/a7r3_addon_console.py build           # 交叉编译当前默认产物 demo_native_tab7_ram.so
-python tools/a7r3_addon_console.py deploy          # 安全停掉旧实例 + 边界检查 + 部署当前 .so + 检查 10 项钩子（不自动切换驱动）
+python tools/a7r3_addon_console.py deploy          # 安全停掉旧实例 + 边界检查 + 部署当前 .so + 检查 11 项钩子（不自动切换驱动）
 python tools/a7r3_addon_console.py update          # 先重新编译再热部署（不自动切换驱动）
-python tools/a7r3_addon_console.py status          # 查看 PID、10 项钩子状态与最近 25 行 /tmp_bt/addon.log
+python tools/a7r3_addon_console.py status          # 查看 PID、11 项钩子状态与最近 25 行 /tmp_bt/addon.log
 python tools/a7r3_addon_console.py open            # 兼容保留（主要供 MD3 版弹窗遥控测试；原生 Tab 7 按 MENU 即见）
 python tools/a7r3_addon_console.py quit            # 安全还原所有 GOT/vptr 钩子并退出工作线程
 python tools/a7r3_addon_console.py gen-payload --from-camera  # 从已连接相机生成本地 Dual-HUD 载荷

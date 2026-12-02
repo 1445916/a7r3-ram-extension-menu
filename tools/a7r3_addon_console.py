@@ -71,11 +71,13 @@ HOOK_CHECKS = (
     ("SDK_PB_HOOKS=0x1", "相册显示焦点位置钩子"),
     ("SDK_SFX_INSTALL_OK", "自定义电子快门音效钩子"),
     ("SDK_MTOUCH_HOOKS=0x1", "原生菜单触摸控制钩子"),
+    ("SDK_PINCH_HOOKS=0x1", "回放双指缩放钩子"),
 )
 
 RESTORE_MARKERS = (
     "SDK_TAB7_RESTORED=",
     "SDK_MTOUCH_RESTORED=",
+    "SDK_PINCH_RESTORED=",
     "SDK_CERT_RESTORED=",
     "SDK_SFX_RESTORED=",
     "SDK_PB_RESTORED=",
@@ -421,6 +423,32 @@ def action_status(force: bool = False) -> int:
         tail = "\n".join(full_log.splitlines()[-20:])
         print("\n--- 最近日志 (tail 20) ---")
         print(tail)
+        return 0
+    finally:
+        driver_ctx.__exit__(None, None, None)
+
+
+def action_log(force: bool = False, tail_lines: int = 200, pattern: str = "") -> int:
+    """Print the on-camera addon log, optionally filtered by a substring."""
+    driver_ctx, _, sh = open_service_session(force=force)
+    try:
+        pid = get_im_pid(sh, force=force)
+        print(f"[+] 相机已连接，主进程 im.elf PID={pid}")
+        text = sh(f"/bin/busybox tail -n {int(tail_lines)} /tmp_bt/addon.log 2>/dev/null || true")
+        if not text.strip():
+            print("[*] /tmp_bt/addon.log 为空（本轮开机尚未部署插件，或日志已被清空）。")
+            return 0
+        lines = text.splitlines()
+        if pattern:
+            lines = [ln for ln in lines if pattern in ln]
+        head = f"--- addon.log 末 {tail_lines} 行"
+        if pattern:
+            head += f" 中匹配 {pattern!r} 的 {len(lines)} 行"
+        else:
+            head += f"（{len(lines)} 行）"
+        print(head + " ---")
+        for ln in lines:
+            print(ln)
         return 0
     finally:
         driver_ctx.__exit__(None, None, None)
@@ -897,6 +925,7 @@ def main() -> int:
             "restore-driver",
             "deploy",
             "status",
+            "log",
             "open",
             "quit",
             "build",
@@ -921,6 +950,17 @@ def main() -> int:
         "--keep-driver",
         action="store_true",
         help="配合 one-click 使用：注入完成后暂时保留 libusb-win32 驱动以便后续快速调试 status/quit",
+    )
+    ap.add_argument(
+        "--log-tail",
+        type=int,
+        default=200,
+        help="配合 log 使用：只取 /tmp_bt/addon.log 末尾 N 行 (默认 200)",
+    )
+    ap.add_argument(
+        "--log-grep",
+        default="",
+        help="配合 log 使用：只打印包含该子串的行（如 SDK_PINCH）",
     )
     ap.add_argument(
         "--so",
@@ -957,6 +997,8 @@ def main() -> int:
             return action_deploy(args.so, force=args.force)
         if args.action == "status":
             return action_status(force=args.force)
+        if args.action == "log":
+            return action_log(force=args.force, tail_lines=args.log_tail, pattern=args.log_grep)
         if args.action == "open":
             return action_open(force=args.force)
         if args.action == "quit":

@@ -26,6 +26,8 @@ static uint16_t g_saved_morton[A7R3_FB_PIXELS];
 static volatile int g_pack_ready;
 static volatile int g_saved_ready;
 static volatile int g_guard_active;
+static volatile a7r3_fb_ui_tick_cb g_ui_tick_cb;
+static unsigned g_ui_tick_ms;
 
 static volatile unsigned long *g_ioctl_got;
 static ioctl_fn g_orig_ioctl;
@@ -708,6 +710,15 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
     int rc;
     int guard = (g_guard_active && g_pack_ready);
     int pb_box = (!g_guard_active && g_pb_box_active);
+    a7r3_fb_ui_tick_cb ui_cb = g_ui_tick_cb;
+
+    if (ui_cb && (req & 0xff00u) == 0x8200u) {
+        unsigned now = a7r3_now_ms();
+        if (now - g_ui_tick_ms >= 20u) {
+            g_ui_tick_ms = now;
+            ui_cb();
+        }
+    }
 
     if (!g_fb_ok || (req & 0xff00u) != 0x8200u || (!guard && !pb_box))
         return g_orig_ioctl(fd, req, arg);
@@ -797,4 +808,10 @@ int a7r3_fb_pop_probed_pa(unsigned long *out_pa)
     a7r3_dsb();
     g_pa_tail = t + 1u;
     return 1;
+}
+
+void a7r3_fb_set_ui_tick_cb(a7r3_fb_ui_tick_cb cb)
+{
+    g_ui_tick_cb = cb;
+    a7r3_dsb();
 }

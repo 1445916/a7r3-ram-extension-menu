@@ -58,6 +58,12 @@ int  a7r3_fb_install_ioctl_hook(void);
 void a7r3_fb_remove_ioctl_hook(void);
 void a7r3_fb_set_guard_active(int active);
 
+/* Called on the graphics/UI thread for display flip ioctls (the installer is
+ * responsible for throttling). Used by modules that must not call into the view
+ * system from the touch-input or worker thread. */
+typedef void (*a7r3_fb_ui_tick_cb)(void);
+void a7r3_fb_set_ui_tick_cb(a7r3_fb_ui_tick_cb cb);
+
 /* Passive GPU surface PA sniffing (no writes) after a display switch. */
 void a7r3_fb_arm_pa_probe(unsigned budget);
 int  a7r3_fb_pop_probed_pa(unsigned long *out_pa);

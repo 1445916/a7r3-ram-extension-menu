@@ -155,12 +155,12 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 
 与自绘 MD3 叠层不同，Route A1 直接将拓展功能融入索尼原厂 `ViewSettingMenu` + `PAS_MenuListTab` 管线，全程由原厂 GPU 与系统字库渲染，彻底避免全屏显存拷贝和 `ioctl` 重绘冲突：
 
-1. **`CmnViewSettingNode` 树扩展 (`0x00a51c60`)**：在内存中构造精确的 40 字节 `cmn_setting_node` 节点树（1 个 Tab 根节点 `g_tab7_node` → 2 个 Page 节点 → 第 1 页 6 项 + 第 2 页 4 项共 10 个 SettingItem 节点与选项子节点），保持 `parent = NULL` 交由原厂 `CmnViewSettingNode::init()` 自动建立父子索引；复制 `root->children[0..5]` 到 `g_root_children7[0..5]` 并追加 `&g_tab7_node`，原子修改 `root->children` 与 `root->count = 7`。
+1. **`CmnViewSettingNode` 树扩展 (`0x00a51c60`)**：在内存中构造精确的 40 字节 `cmn_setting_node` 节点树（1 个 Tab 根节点 `g_tab7_node` → 2 个 Page 节点 → 第 1 页 6 项 + 第 2 页 5 项共 11 个 SettingItem 节点与选项子节点），保持 `parent = NULL` 交由原厂 `CmnViewSettingNode::init()` 自动建立父子索引；复制 `root->children[0..5]` 到 `g_root_children7[0..5]` 并追加 `&g_tab7_node`，原子修改 `root->children` 与 `root->count = 7`。
 2. **`PAS_MenuListTab` 预留第 7 槽排版、顶栏底框与图标校准 (`0x008bcb7c`)**：
    - A7R3 的 `PAS_MenuListTab` 为 `0..6` 分配了 7 份图标（`this+0x1840`）与前景叠层（`this+0x2720`）子控件，但 `.rodata` 坐标表第 `[6]` 项为全 0，且 7 大类时会将顶栏底框 `this+0x960` 切换到旧机型带 5 条错位竖线的 `0x0205cb44`。
    - 钩住 `PAS_MenuListTab` 虚表更新函数（`+0x1ac`），在原函数返回后调用 `place_wgt (0x0056d71b)` 与 `GEN_Icon::setImage (vtable +0x104)` 将顶栏底框重设为 `0x020cc146`；同时调用 `PAS_MenuListTab::getCurPageRowCount (0x0056d5c3)` 同步当前页有效行数给触摸模块。
    - **双层 105×66 资源适配 `91×66` 槽位**：底色 `0x0205d9b5/b7/b4` 与前景白图标 `0x0205cb79` 均来自旧系 `105×66` 资源表。通过对 `w_icon` 调用 `GEN_Icon::setScalingFlag(1)` + `setImageFilter(1)` 将背景无截断缩放入 `{ 533, 0, 91, 66 }`，再以 `ResourceManager::getImageSize (0x005c63e5)` 在运行时查出前景图真实像素宽高后按中心 `533 + (91 - w)/2` 放置 `w_bar`。
-3. **`CmnViewProcessDataMgr` 纯内存状态托管 (`0x00a48b10`)**：复制原厂单例虚表并拦截 `getValue (+0x0c)`、`isGrayout (+0x24/+0x2c)`、`isDisable (+0x34/+0x38)`、`setValue (+0x44)`、`exec (+0x54)`。凡自定义 `proc_id ∈ [0x7f01..0x7f0a]` 均在 RAM 中路由到对应 SDK 开关或动态 SD 音效索引（其中 `0x7f07` 通过 `isDisableByVal` 实时隐藏超出 `a7r3_shutter_sfx_count()` 的空槽位），不触碰机身 `Backup` 存储。
+3. **`CmnViewProcessDataMgr` 纯内存状态托管 (`0x00a48b10`)**：复制原厂单例虚表并拦截 `getValue (+0x0c)`、`isGrayout (+0x24/+0x2c)`、`isDisable (+0x34/+0x38)`、`setValue (+0x44)`、`exec (+0x54)`。凡自定义 `proc_id ∈ [0x7f01..0x7f0b]` 均在 RAM 中路由到对应 SDK 开关或动态 SD 音效索引（其中 `0x7f07` 通过 `isDisableByVal` 实时隐藏超出 `a7r3_shutter_sfx_count()` 的空槽位），不触碰机身 `Backup` 存储。
 4. **原厂字体 UTF-8 动态解析 (`TextSprite::SetString`)**：为新树节点分配合成资源 ID `0x7f010001..0x7f0100ff`，在 `TextSprite::SetString(res_id)` GOT 钩子中实时转向 `TextSprite::SetString(const char *utf8)`，直接使用原厂抗锯齿中文字体渲染标题、说明及 SD 卡 WAV 文件名。
 
 ---
@@ -191,3 +191,16 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 
 > 同时内置 350 ms 同点抖动过滤，并在每次动作执行完成后立即清空 `g_tap_ring`，防止单次点击穿透进入新打开的子页面或弹窗。
 
+---
+
+## 11. 回放双指缩放 (`a7r3_pb_pinch.c` / `a7r3_pb_pinch_core.c`)
+
+把手势引擎与「纯内存、零 `.text` 补丁」的工程约束结合起来的第二个回放增强模块（默认关闭，第 2 页「回放双指缩放」）：
+
+1. **纯函数手势状态机 (`a7r3_pb_pinch_core.c`)**：无 OS 依赖，逐行移植上游 `pinch.c` 的触点表、去重、过期样本判定、512 ms 断流取消与「基线 re-anchor」；阈值放大 `64·d² ≥ 81·base²`、缩小 `81·d² ≤ 64·base²`，节流 128 ms，触点上限恒为 2。宿主机单元测试 `tests/test_pb_pinch_core.c` 覆盖 46 项断言。
+2. **只读旁路取样本 (`a7r3_input.c`)**：在 `QID_TP_MAIN` 分支新增 `a7r3_input_set_tp_sample_cb()`，把 `w[1]`（`raw_x<<16 | raw_y`）、`w[2]`（状态）、`w[3]`（触点 id / 时间戳）连同 `InfraTp` 校准后的面板坐标交给观察者；消息仍然原样交还原厂，单指与双击放大零影响。
+3. **单生产者/单消费者环形缓冲**：输入线程只入队（64 条），工作线程在 `a7r3_pb_pinch_tick()` 中消费，保证 `pp_state` 始终单线程访问；溢出即整体取消（宁可丢一步，也不做不可信推断）。
+4. **派发前二次独立证明**：`pb_context()` 两遍 + `pp_plan_current()` + `pb_gui_fence_ok()`（GUI 队列全空、`mouse0` 按住、活动 GUI 记录指向 `mouse0`），再合成 Sony 事件调用 `libObj+0x008326c9`。
+5. **原厂档位事件**：`ViewZoomPb`(211) 的放大 `0x130d3004` / 缩小 `0x130d3003`，沿用 18 档 `ZoomParameter` 台阶；方向可用编译宏 `A7R3_PB_PINCH_SWAP_DIRECTION` 翻转。
+
+门控证据链复用第 7 节回放模块已真机验证的全局量（`0x00a6cd2c` 单张静态掩码、`0x00a6cd36` 放大面板、`0x00a6cd53` 视频回放、浮层掩码）与 view manager 栈顶 id，因此不依赖上游的 `viewUnified3.so` 画布归属证明与图像租约。完整差异、日志字段与真机验证清单见 [PB_PINCH.md](PB_PINCH.md)。

@@ -42,6 +42,7 @@
 | --- | --- | --- |
 | [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | ma1co | Sony USB Service Mode / Senser 通信协议、固件解包与 `fwtool.py` 先行研究 |
 | [Bigrabbit057/sony-a7r3-creative-studio](https://github.com/Bigrabbit057/sony-a7r3-creative-studio) | Bigrabbit057 | A7R3 双显 HUD 布局思路、显存结构、Service Mode 交互与固件研究（上游为 GPLv3；本仓库相关钩子与 `gen_dual_hud_payload.py` 均为清洁室原创实现，未复用其代码） |
+| [sony-a7r3-research/a7r3-full-touch](https://github.com/sony-a7r3-research/a7r3-full-touch) | sony-a7r3-research | A7R3 回放双指缩放手势引擎：张合阈值与触点状态机、`ViewZoomPb`(211) 档位事件 `0x130d3003/0x130d3004`、Sony 事件 ABI 布局与 GUI 队列栅栏思路（上游为 GPL-3.0；本仓库 `src/modules/a7r3_pb_pinch*.c` 为清洁室重写：C99、无 C++、无堆、无 `dlopen` 载荷，证据链改用本仓库已真机验证的回放全局量与 view manager 拓扑，未复制其源码文件） |
 | [Derek2011cc/A7M3-Firmware-QEMU-Boot-Experiment](https://github.com/Derek2011cc/A7M3-Firmware-QEMU-Boot-Experiment) / [a7m3-QEMU-shell](https://github.com/Derek2011cc/a7m3-QEMU-shell) / [a7m3-connect-shell](https://github.com/Derek2011cc/a7m3-connect-shell) | Derek2011cc | Sony ARM 固件 QEMU 仿真环境、2D 光栅与真机 Shell 连接/内存注入方法论 |
 | [chocotan/a7c2-qemu](https://github.com/chocotan/a7c2-qemu) / [a7m3-qemu](https://github.com/chocotan/a7m3-qemu) / [zve10-qemu](https://github.com/chocotan/zve10-qemu) | chocotan | Sony 相机 QEMU 调试、原生菜单设置树与 OSD 渲染探索经验 |
 | [robinshie/Sony_A7M3](https://github.com/robinshie/Sony_A7M3) | robin code | Sony 机身分区结构、文件系统与固件符号整理 |

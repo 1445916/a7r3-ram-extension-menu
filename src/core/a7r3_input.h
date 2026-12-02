@@ -34,6 +34,30 @@ struct a7r3_touch_ev {
     int down;        /* 1 = touch press edge, 0 = release */
 };
 
+/* One private, non-owning copy of a raw InfraInput touch sample as delivered on
+ * OSAL queue 0x007b0026. w[1] packs raw_x in the high half and raw_y in the low
+ * half; x/y below are the calibrated panel coordinates. The struct is a plain
+ * value: the input hook hands it to the observer and keeps the native message. */
+struct a7r3_tp_sample {
+    unsigned source;   /* message w[0] (0x11013001 for per-contact samples)      */
+    unsigned state;    /* message w[2]: 1/0x80000001 down, 0/2/3/0x80000002 up    */
+    unsigned contact;  /* message w[3] & 0xf (InfraInput contact id)              */
+    unsigned ticks;    /* message w[3] >> 16, native 16 ms tick unit              */
+    int x, y;          /* calibrated 0..639 / 0..479                              */
+    int raw_x, raw_y;  /* uncalibrated packed coordinates                         */
+    unsigned ms;       /* a7r3_now_ms() taken on the input thread                 */
+    unsigned msg[4];   /* verbatim message words, for on-camera ABI verification  */
+};
+
+/* Synchronous observer for every raw touch sample. Runs on the OSAL input
+ * thread with the stock message still owned by im.elf: the callback must only
+ * enqueue and must never block, allocate or call into the UI. */
+typedef void (*a7r3_tp_sample_cb)(const struct a7r3_tp_sample *sample);
+void a7r3_input_set_tp_sample_cb(a7r3_tp_sample_cb cb);
+int  a7r3_input_send_touch(unsigned w0, unsigned w1, unsigned w2, unsigned w3);
+/* Explicit raw->panel conversion, safe to call from the worker thread. */
+int a7r3_input_touch_calibrate(unsigned packed_xy, int *x, int *y);
+
 /* Install / remove atomic libObj.so osal_rcv_msg_tmo .got hook.
  * Always call a7r3_input_remove() on clean shutdown before exiting worker thread. */
 int  a7r3_input_install(void);
@@ -71,7 +95,18 @@ unsigned a7r3_input_native_activity_seq(void);
 
 /* Inject native key press/release via OSAL input queue and snoop touch taps. */
 int  a7r3_input_send_key_click(unsigned key_code, unsigned hold_ms);
+int  a7r3_input_send_raw4(unsigned w0, unsigned w1, unsigned w2, unsigned w3);
 void a7r3_input_set_touch_tap_watch(int enable);
 int  a7r3_input_poll_touch_tap(int *out_x, int *out_y);
+
+/* Read-only watcher over the raw messages of OSAL queue 0x007a0020 (which carry
+ * every physical key / wheel event). The array indexes below are the message
+ * words exactly as delivered; nothing is modified and the native handler still
+ * receives the message. Used to identify which code a body button emits. */
+struct a7r3_key_raw {
+    unsigned w0, w1, w2, w3;
+};
+void a7r3_input_set_key_watch(int enable);
+int  a7r3_input_poll_key_raw(struct a7r3_key_raw *out);
 
 #endif /* A7R3_INPUT_H */

@@ -9,7 +9,7 @@
  *   2. Hooks PAS_MenuListTab (vtable slot 0x008bcb7c) to post-place Sony's reserved 7th tab
  *      icon & focus bar widgets at {533, 0, 91, 66} (avoiding overlap with tabs 0..5).
  *   3. Swaps CmnViewProcessDataMgr singleton vptr (0x00a48b10) to handle custom proc_ids
- *      (0x7f01..0x7f09) entirely in pure RAM without touching camera Backup/Model storage.
+ *      (0x7f01..0x7f0b) entirely in pure RAM without touching camera Backup/Model storage.
  *   4. Hooks libObj.so TextSprite::SetString(res_id) GOT (0x0121aa9c) to resolve synthetic
  *      string IDs (0x7f010000..0x7f0100ff) into UTF-8 labels rendered by Sony's native font.
  */

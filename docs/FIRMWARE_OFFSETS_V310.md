@@ -79,6 +79,11 @@
 | `ViewSinglePb` vtable `EXIT` | Slot / Real | `0x00861a54` (`0x1f79bd`) | `a7r3_pb_focus.c` |
 | `GetDispType` | GOT / Real (Thumb) | `0x008cc9d4` / `0x003cdc45` | `a7r3_pb_focus.c` |
 | 回放状态字节 | 全局标志 | `CUR_PB_BASE=0x00a6cd2c`, `ENLARGE=0x00a6cd36`, `MOVIE=0x00a6cd53`, `GROUP_STAT=0x00a6e1e8`, `CONT_GRP=0x00a6e1e9` | `a7r3_pb_focus.c` |
+| `ViewZoomPb` 双指缩放状态 | 全局标志 | `CUR_PB_BASE=0x00a6cd2c`（`&0xf0==0x10`）, `ENLARGE_OPEN=0x00a6cd36`, `MOVIE_PB=0x00a6cd53` | `a7r3_pb_pinch.c` |
+| `pViewManager` / 注册表单例 | 全局指针 | `0x012d4c04` / `0x012d4e2c` | 顶视图 `id==211` 即为 `ViewZoomPb`；39 槽 × 16 字节 |
+| 视图事件派发 / 事件析构 | Thumb | `0x008326c9` / `0x0082cffb` | 合成 `0x130d3003` / `0x130d3004` 滚轮档位事件 |
+| GUI 队列栅栏 | 全局 | `count=0x0129f448`, `head=0x0129f44c`, `tail=0x0129f450`, `token=0x01231a68` | 需 `count=head=tail=0` 且 `ws+0x4b0`(`mouse0.buttons`)`==1` |
+| GUI 独占管理器 | 全局 | `enabled=0x0129ee55`, `manager=0x0129ee60`, `vptr=0x0011ed420`, `record=0x0011efd38` | 两次相同观测方可通过 |
 
 ### `viewUnified7.so`（白平衡专用设置页）
 

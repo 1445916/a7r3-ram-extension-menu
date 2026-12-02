@@ -29,17 +29,21 @@
 | 项目 | 内容 |
 | --- | --- |
 | 当前版本 | [`v2.2.2-native-tab7`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/v2.2.2-native-tab7)（[全部 Releases](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)） |
-| 随仓库内置路径 | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`117,592 bytes`，纯原创零 Sony 固件字节，开箱即用） |
-| SHA-256 校验 | `6a939a9b8878202cdc50f106991c361082fc922111a671c0009a71a11a4b7482` |
+| 随仓库内置路径 | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（111,232 bytes，纯原创零 Sony 固件字节，开箱即用） |
+| SHA-256 校验 | `02152240fe16e3cb90b52674fd03ba881dc4d9b7a18cbc5f5d5829812b170856` |
 | 独立 Release 镜像 | [`demo_native_tab7_ram.so`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest/download/demo_native_tab7_ram.so)（仅当删空 `prebuilt/` 且无本地 `build/` 时兜底拉取） |
+
+> [!NOTE]
+> **「回放双指缩放」需要含该模块的 `.so`。** 仓库内 `prebuilt/demo_native_tab7_ram.so` 仍是 `v2.2.2-native-tab7` 的产物（10 项菜单，**不含** `a7r3_pb_pinch*.c`）。本工作区已用兜底脚本 `tools/build_addon_zig.py` 生成含该模块的构建 `build/demo_native_tab7_ram.so`（106,480 字节，SHA-256 `02152240fe16e3cb90b52674fd03ba881dc4d9b7a18cbc5f5d5829812b170856`）；`tools/a7r3_addon_console.py` 在 `build/` 存在该文件时会优先使用它。该构建在 `firmware/lib/` 有固件原生 `libc/libdl/libpthread-2.11.2.so` 时**直接对真实运行库链接**（`pthread_create@GLIBC_2.4` 等版本化引用与官方 LLVM 构建一致），缺失时才退回 `SONAME` 桩库；构建期同样去掉了 NEON（`-mcpu=cortex_a9-neon -mno-implicit-float`）并对产物做了机器码扫描——早期 zig 构建用 NEON 的 `vld1/vst1` 展开结构体拷贝，而相机进程未启用 VFP/NEON，一执行就 `SIGILL` 重启；并且模块是**懒加载**：开机不安装任何新钩子（只解析两个模块基址），只有把「回放双指缩放」打开时才开始挂接，挂接与手势识别全在工作线程，输入回调只做 4 个字的结构体拷贝。该产物已在 ILCE-7RM3（v3.10）上真机验证：菜单第 2 页开关打开后，放大回放中双指张合可以稳定改变倍率、相机不重启。落地方式不是合成视图事件，而是**把每一档翻译成一格原厂前拨轮消息**（`w0=0x10000016`、`w2=+0x18` 放大 / `-0x18` 缩小），由原厂自己的 UI 线程完成倍率步进与重绘；早期直接合成 `0x130d3003/0x130d3004` 视图事件的实现会在双指按住、触控流活跃时打坏原厂倍率状态机（glibc 判定堆损坏后 `abort()`，内核报 Illegal Instruction），因此整条路径被弃用；细节见 `docs/PB_PINCH.md` 第 12、13 节。正式发布前仍建议在有 LLVM（`clang` / `ld.lld` / `llvm-readelf` ≥ 16）与 `firmware/lib/` 的机器上执行 `python tools/a7r3_addon_console.py build` 重新编译并回填 SHA-256。
 
 ---
 
-## 机内功能与菜单一览（2 页共 10 项）
+## 机内功能与菜单一览（2 页共 12 项）
 
-注入成功后，在相机按下 `MENU` 键，顶栏右侧会出现原厂风格的**第 7 个大类「拓展菜单」**（共 2 页、10 个交互项）：
+注入成功后，在相机按下 `MENU` 键，顶栏右侧会出现原厂风格的**第 7 个大类「拓展菜单」**（共 2 页、12 个交互项）：
 
 | 页码 | 菜单项 | 类型 | 功能说明 |
+| 第 2 页 | **启用 5GHz 热点** | 开关 | 打开后相机热点跑 5 GHz（会写 Backup 配置，需重启生效）；关闭即恢复出厂 2.4G。详见 [docs/WIFI_5GHZ.md](docs/WIFI_5GHZ.md) |
 | --- | --- | --- | --- |
 | 第 1 页 | **屏蔽曝光补偿波轮** | 开关 | 拦截物理 EV 曝光补偿拨盘事件与轮询状态，防止误触改变曝光 |
 | 第 1 页 | **水平仪与直方图同显** | 开关 | 在电子水平仪模式下同步叠显实时直方图（依赖运行时校验载荷，无载荷时自动置灰并安全透传） |
@@ -50,6 +54,7 @@
 | 第 2 页 | **选择快门音效** | 列表选择 | 选择唯一内置测试音效（`内置测试音效`）或 SD 卡 `/SHUTTER_SFX/` 目录下扫描到的 `.wav` 音效 |
 | 第 2 页 | **试听当前快门音效** | 执行 | 立即通过机身扬声器试听当前选中的快门音效 |
 | 第 2 页 | **刷新SD卡音效列表** | 执行 + 弹窗 | 重新扫描卡槽 1 / 卡槽 2（含 exFAT / FAT32）`/SHUTTER_SFX/` 目录下的 `.wav` 文件，并弹出扫描结果提示框 |
+| 第 2 页 | **回放双指缩放** | 开关 | 照片放大回放中用双指张合逐档放大/缩小（沿用原厂 `ZoomParameter` 18 档台阶）；触摸只做只读旁路，单指拖动、双击放大与取景对焦完全保持原厂行为 |
 | 第 2 页 | **恢复全部默认设置** | 执行 | 一键将拓展菜单内所有增强开关与音效选项恢复为默认关闭状态 |
 
 ### 模块与源码对应关系
@@ -59,6 +64,7 @@
 - 纯内存菜单触摸控制：[`src/modules/a7r3_menu_touch.c`](src/modules/a7r3_menu_touch.c)
 - 水平仪与直方图同显：[`src/modules/a7r3_dual_hud.c`](src/modules/a7r3_dual_hud.c) —— 运行时从 `/tmp_bt/dual_hud_payload.bin` 读取载荷，加载前执行 `DHUD` 魔数、精确长度 `2380` 与 FNV-1a-32 校验，失败即降级透传；**编译出的 `.so` 本身含零字节 Sony 布局数据**
 - 回放对焦点显示：[`src/modules/a7r3_pb_focus.c`](src/modules/a7r3_pb_focus.c)
+- 回放双指缩放：[`src/modules/a7r3_pb_pinch.c`](src/modules/a7r3_pb_pinch.c) / [`a7r3_pb_pinch_core.c`](src/modules/a7r3_pb_pinch_core.c) —— 手势状态机与事件合成移植自 `a7r3-full-touch`，证据链改用本仓库已真机验证的回放全局量 + view manager 拓扑
 - 电子快门自定义音效：[`src/modules/a7r3_shutter_sfx.c`](src/modules/a7r3_shutter_sfx.c)
 - 底层系统调用、显存采样、输入钩子：[`src/core/`](src/core/)
 
@@ -88,7 +94,7 @@
      3. 自动将内置驱动助手复制到临时目录（规避下载目录 / 工作区的 Low Mandatory Level 与 Mark-of-the-Web 限制），临时为 `054C:0BFF` 安装 `libusb-win32`；
      4. 自动切入 Service Mode 并临时绑定 `054C:0336` / `02A9`；
      5. 如本机尚无运行时双显载荷，自动从已连接相机只读提取 `viewStlrec.uxc`、校验 SHA-256 后生成并上传 `/tmp_bt/dual_hud_payload.bin`；
-     6. 纯 RAM 注入 `demo_native_tab7_ram.so` 到 `im.elf` 并校验 10 项原生钩子全部 `[OK]`；
+     6. 纯 RAM 注入 `demo_native_tab7_ram.so` 到 `im.elf` 并校验 11 项原生钩子全部 `[OK]`；
      7. **结束后自动卸载全部临时 `libusb-win32` 驱动包并通过 `pnputil` 扫描还原 Windows 原生 `USBSTOR`**。
    - 看到注入完成且原生驱动已恢复后即可安全拔线，在相机上按 `MENU` 体验第 7 大类「拓展菜单」。
 
@@ -222,6 +228,7 @@ a7r3-ram-extension-menu/
     ├── FIRMWARE_OFFSETS_V310.md       # A7R3 v3.10 互操作性地址偏移与通信协议笔记
     ├── TOOLS_AND_BUILD.md             # 工具链配置、编译约束、控制台命令与音频转码
     ├── LESSONS_LEARNED.md             # 实机调试踩坑记录与根因分析
+    ├── PB_PINCH.md                    # 回放双指缩放：移植来源、门控证据链、日志与真机验证清单
     └── AGENT_PROMPT.md                # 给 AI Agent 的环境准备与离线自检提示词
 ```
 
@@ -263,6 +270,7 @@ a7r3-ram-extension-menu/
 - [A7R3 v3.10 逆向偏移与协议笔记 (docs/FIRMWARE_OFFSETS_V310.md)](docs/FIRMWARE_OFFSETS_V310.md)
 - [工具链配置、编译约束与部署指南 (docs/TOOLS_AND_BUILD.md)](docs/TOOLS_AND_BUILD.md)
 - [实机调试踩坑记录与根因分析 (docs/LESSONS_LEARNED.md)](docs/LESSONS_LEARNED.md)
+- [回放双指缩放移植说明与真机验证清单 (docs/PB_PINCH.md)](docs/PB_PINCH.md)
 - [给 AI Agent 的环境准备与离线自检提示词 (docs/AGENT_PROMPT.md)](docs/AGENT_PROMPT.md)
 - [手机注入方案（Android + Termux，免 root）(mobile/README.md)](mobile/README.md)
 

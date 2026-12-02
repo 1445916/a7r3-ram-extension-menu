@@ -846,6 +846,11 @@ int a7r3_menu_touch_get_enabled(void)
     return g_menu_touch_enabled;
 }
 
+int a7r3_menu_touch_menu_open(void)
+{
+    return g_cur_setting_view != NULL ? 1 : 0;
+}
+
 void a7r3_menu_touch_notify_mlt(void *mlt, int cur_cat, int cur_page, int cur_row_cnt)
 {
     (void)cur_cat;

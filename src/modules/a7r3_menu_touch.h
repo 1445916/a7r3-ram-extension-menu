@@ -17,6 +17,10 @@ void a7r3_menu_touch_notify_mlt(void *mlt, int cur_cat, int cur_page, int cur_ro
 /* Poll touch taps and drive menu navigation/confirm/cancel on worker thread. */
 void a7r3_menu_touch_tick(void);
 
+/* Non-zero while a native ViewSettingMenu page (including the add-on tab)
+ * is displayed. Used by other modules to stand down while the menu owns UI. */
+int  a7r3_menu_touch_menu_open(void);
+
 int  a7r3_menu_touch_take_stats(unsigned *out_taps, unsigned *out_actions);
 
 #endif /* A7R3_MENU_TOUCH_H */
