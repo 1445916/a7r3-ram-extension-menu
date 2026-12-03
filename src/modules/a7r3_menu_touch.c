@@ -1,4 +1,5 @@
 #include "a7r3_menu_touch.h"
+#include "a7r3_gesture.h"
 #include "a7r3_input.h"
 #include "a7r3_sys.h"
 
@@ -836,6 +837,7 @@ void a7r3_menu_touch_set_enabled(int enable)
         return;
     g_menu_touch_enabled = on;
     a7r3_input_set_touch_tap_watch(on);
+    a7r3_gesture_set_enabled(on);
     drain_taps();
     a7r3_dsb();
     a7r3_log_hex("SDK_MTOUCH_EN=", (unsigned long)on);
@@ -900,4 +902,9 @@ int a7r3_menu_touch_take_stats(unsigned *out_taps, unsigned *out_actions)
     if (out_actions)
         *out_actions = a;
     return 1;
+}
+
+int a7r3_menu_touch_menu_open(void)
+{
+    return g_cur_setting_view != NULL;
 }

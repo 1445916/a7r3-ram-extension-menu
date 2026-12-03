@@ -472,9 +472,14 @@ def get_verified_im_pid(sh, force: bool = False) -> int:
     comm = sh(f"/bin/busybox cat /proc/{pid}/comm 2>/dev/null || true").strip()
     if comm != "im.elf":
         raise RuntimeError(f"/proc/{pid}/comm 校验失败: 期望 'im.elf'，实际 {comm!r}")
-    if pid != 158 and not force:
-        raise RuntimeError(
-            f"非预期的 im.elf PID={pid} (A7R3 v3.10 常规启动应为 158)，如需跳过请传 --force"
+    if not (10 <= pid <= 2000) and not force:
+        raise RuntimeError(f"非预期的 im.elf PID={pid}，如需跳过请传 --force")
+    exe = sh(f"/bin/busybox readlink /proc/{pid}/exe 2>/dev/null || true").strip()
+    if exe and not exe.endswith("/im.elf") and not force:
+        raise RuntimeError(f"/proc/{pid}/exe 校验失败: {exe!r}，如需跳过请传 --force")
+    if pid != 158:
+        print(
+            f"[*] 检测到 im.elf PID={pid}（常规启动通常为 158，关闭蓝牙/飞行模式等会导致 PID 偏移，已通过 comm/exe 校验）"
         )
     return pid
 

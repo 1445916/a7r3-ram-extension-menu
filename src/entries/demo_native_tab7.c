@@ -5,6 +5,8 @@
 #include "a7r3_pb_focus.h"
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_menu_touch.h"
+#include "a7r3_gesture.h"
+#include "a7r3_frame_mask.h"
 #include "a7r3_native_tab7.h"
 
 #define GATE_ARM  "/tmp_bt/addon_arm"
@@ -44,6 +46,8 @@ static void *native_tab7_worker(void *arg)
     a7r3_shutter_sfx_install();
     a7r3_shutter_sfx_refresh_state();
     a7r3_menu_touch_install();
+    a7r3_gesture_install();
+    a7r3_frame_mask_install();
 
     if (a7r3_native_tab7_install() != 0)
         a7r3_log_str("SDK_TAB7_INSTALL_ERR\n");
@@ -65,8 +69,12 @@ static void *native_tab7_worker(void *arg)
                 a7r3_pb_focus_set_enabled(0);
                 a7r3_shutter_sfx_set_enabled(0);
                 a7r3_menu_touch_set_enabled(0);
+                a7r3_gesture_set_enabled(0);
+                a7r3_frame_mask_set_ratio(0);
 
                 a7r3_native_tab7_remove();
+                a7r3_frame_mask_remove();
+                a7r3_gesture_remove();
                 a7r3_menu_touch_remove();
                 a7r3_shutter_sfx_uninstall();
                 a7r3_pb_focus_remove();
@@ -84,8 +92,10 @@ static void *native_tab7_worker(void *arg)
             a7r3_shutter_sfx_refresh_state();
         }
 
+        a7r3_gesture_tick();
         a7r3_menu_touch_tick();
         a7r3_pb_focus_tick(0);
+        a7r3_frame_mask_tick();
 
         if (a7r3_menu_touch_take_stats(&mt_taps, &mt_acts)) {
             a7r3_log_hex("SDK_MTOUCH_TAPS=", (unsigned long)mt_taps);

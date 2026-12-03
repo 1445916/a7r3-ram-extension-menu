@@ -18,11 +18,15 @@
 #define VU2_VSPB_SLOT_OPEN      0x00861a40UL /* ViewSinglePb vtable slot[52] */
 #define VU2_VSPB_SLOT_CLOSE     0x00861a44UL /* ViewSinglePb vtable slot[53] */
 #define VU2_VSPB_SLOT_EXIT      0x00861a54UL /* ViewSinglePb vtable slot[57] */
+#define VU2_VSPB_SLOT_EV        0x00861a5cUL /* ViewSinglePb vtable slot[59] onEvent */
+#define VU2_VSPB_SLOT_ACT       0x00861a68UL /* ViewSinglePb vtable slot[62] dispatchAction */
 #define VU2_VSPB_DTOR1_REAL     0x001ead39UL /* Thumb */
 #define VU2_VSPB_DTOR2_REAL     0x001ead81UL /* Thumb */
 #define VU2_VSPB_OPEN_REAL      0x001f5a7bUL /* Thumb */
 #define VU2_VSPB_CLOSE_REAL     0x001f5b05UL /* Thumb */
 #define VU2_VSPB_EXIT_REAL      0x001f79bdUL /* Thumb */
+#define VU2_VSPB_EV_REAL        0x001f5fedUL /* Thumb */
+#define VU2_VSPB_ACT_REAL       0x001f7ef9UL /* Thumb */
 
 #define VU2_CUR_PB_BASE_OFF     0x00a6cd2cUL
 #define VU2_ENLARGE_OPEN_OFF    0x00a6cd36UL
@@ -44,6 +48,8 @@ typedef int (*feacore_send_cb_fn)(void *self, unsigned cb_id, void *cb_data, uns
 typedef void *(*vspb_dtor_fn)(void *self);
 typedef int (*vspb_open_close_fn)(void *self, unsigned a1, unsigned a2, unsigned a3);
 typedef int (*vspb_exit_fn)(void *self);
+typedef int (*vspb_ev_fn)(void *self, unsigned a1, unsigned a2, unsigned a3);
+typedef int (*vspb_act_fn)(void *self, unsigned a1, unsigned a2, unsigned a3);
 typedef int (*get_disp_type_fn)(void);
 typedef int (*play_still_single_fn)(void *self, unsigned long media,
                                     unsigned e0, unsigned e1, unsigned e2, unsigned e3,
@@ -75,16 +81,22 @@ static volatile unsigned long *g_vspb_close_slot;
 static volatile unsigned long *g_vspb_exit_slot;
 static volatile unsigned long *g_vspb_dtor1_slot;
 static volatile unsigned long *g_vspb_dtor2_slot;
+static volatile unsigned long *g_vspb_ev_slot;
+static volatile unsigned long *g_vspb_act_slot;
 static unsigned long g_orig_vspb_open;
 static unsigned long g_orig_vspb_close;
 static unsigned long g_orig_vspb_exit;
 static unsigned long g_orig_vspb_dtor1;
 static unsigned long g_orig_vspb_dtor2;
+static unsigned long g_orig_vspb_ev;
+static unsigned long g_orig_vspb_act;
 static vspb_open_close_fn g_real_vspb_open;
 static vspb_open_close_fn g_real_vspb_close;
 static vspb_exit_fn g_real_vspb_exit;
 static vspb_dtor_fn g_real_vspb_dtor1;
 static vspb_dtor_fn g_real_vspb_dtor2;
+static vspb_ev_fn g_real_vspb_ev;
+static vspb_act_fn g_real_vspb_act;
 
 static volatile unsigned long *g_play_single_got;
 static unsigned long g_orig_play_single_got;
@@ -96,6 +108,7 @@ static get_disp_type_fn g_real_get_disp_type;
 
 static volatile int g_pb_installed;
 static volatile int g_pb_enabled;
+static volatile int g_pb_mode;
 static volatile int g_in_still_pb;
 static volatile int g_pb_disp_mode;
 static volatile int g_pb_group_type;
@@ -540,16 +553,40 @@ static int pb_get_disp_type_hook(void)
     return t;
 }
 
+static void refresh_pb_group_type_ui(void *self)
+{
+    if (g_real_get_disp_type != NULL)
+        g_pb_group_type = g_real_get_disp_type();
+    if (self != NULL && a7r3_pm_readable((const char *)self + 0x118, 4u))
+        g_pb_disp_mode = *(const int *)((const char *)self + 0x118);
+    a7r3_dsb();
+}
+
 __attribute__((noinline))
 static int vspb_open_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
 {
     int rc = g_real_vspb_open(self, a1, a2, a3);
     g_in_still_pb = 1;
-    if (self != NULL && a7r3_pm_readable((const char *)self + 0x118, 4u))
-        g_pb_disp_mode = *(const int *)((const char *)self + 0x118);
+    refresh_pb_group_type_ui(self);
     g_vspb_evt = 1u;
     a7r3_dsb();
     g_vspb_seq++;
+    return rc;
+}
+
+__attribute__((noinline))
+static int vspb_ev_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
+{
+    int rc = g_real_vspb_ev(self, a1, a2, a3);
+    refresh_pb_group_type_ui(self);
+    return rc;
+}
+
+__attribute__((noinline))
+static int vspb_act_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
+{
+    int rc = g_real_vspb_act(self, a1, a2, a3);
+    refresh_pb_group_type_ui(self);
     return rc;
 }
 
@@ -610,6 +647,7 @@ int a7r3_pb_focus_install(void)
     const unsigned long *orig_vt;
     volatile unsigned long *play_slot;
     volatile unsigned long *open_slot, *close_slot, *exit_slot, *dtor1_slot, *dtor2_slot;
+    volatile unsigned long *ev_slot, *act_slot;
     unsigned i;
 
     if (g_pb_installed)
@@ -658,6 +696,8 @@ int a7r3_pb_focus_install(void)
     exit_slot  = (volatile unsigned long *)(vu2_base + VU2_VSPB_SLOT_EXIT);
     dtor1_slot = (volatile unsigned long *)(vu2_base + VU2_VSPB_SLOT_DTOR1);
     dtor2_slot = (volatile unsigned long *)(vu2_base + VU2_VSPB_SLOT_DTOR2);
+    ev_slot    = (volatile unsigned long *)(vu2_base + VU2_VSPB_SLOT_EV);
+    act_slot   = (volatile unsigned long *)(vu2_base + VU2_VSPB_SLOT_ACT);
     volatile unsigned long *disp_type_slot = (volatile unsigned long *)(vu2_base + VU2_GET_DISP_TYPE_GOT);
     if (!a7r3_pm_writable((const void *)play_slot, 4u)  ||
         !a7r3_pm_writable((const void *)open_slot, 4u)  ||
@@ -665,6 +705,8 @@ int a7r3_pb_focus_install(void)
         !a7r3_pm_writable((const void *)exit_slot, 4u)  ||
         !a7r3_pm_writable((const void *)dtor1_slot, 4u) ||
         !a7r3_pm_writable((const void *)dtor2_slot, 4u) ||
+        !a7r3_pm_writable((const void *)ev_slot, 4u)    ||
+        !a7r3_pm_writable((const void *)act_slot, 4u)   ||
         !a7r3_pm_writable((const void *)disp_type_slot, 4u)) {
         a7r3_log_str("SDK_PB_BAD_GOT\n");
         return -4;
@@ -674,7 +716,9 @@ int a7r3_pb_focus_install(void)
         *close_slot != (vu2_base + VU2_VSPB_CLOSE_REAL) ||
         *exit_slot  != (vu2_base + VU2_VSPB_EXIT_REAL)  ||
         *dtor1_slot != (vu2_base + VU2_VSPB_DTOR1_REAL) ||
-        *dtor2_slot != (vu2_base + VU2_VSPB_DTOR2_REAL)) {
+        *dtor2_slot != (vu2_base + VU2_VSPB_DTOR2_REAL) ||
+        *ev_slot    != (vu2_base + VU2_VSPB_EV_REAL)    ||
+        *act_slot   != (vu2_base + VU2_VSPB_ACT_REAL)) {
         a7r3_log_hex("SDK_PB_VSPB_MISMATCH=", *open_slot);
         return -5;
     }
@@ -712,12 +756,16 @@ int a7r3_pb_focus_install(void)
     g_orig_vspb_exit  = *exit_slot;
     g_orig_vspb_dtor1 = *dtor1_slot;
     g_orig_vspb_dtor2 = *dtor2_slot;
+    g_orig_vspb_ev    = *ev_slot;
+    g_orig_vspb_act   = *act_slot;
     g_orig_get_disp_type_got = *disp_type_slot;
     g_real_vspb_open  = (vspb_open_close_fn)(vu2_base + VU2_VSPB_OPEN_REAL);
     g_real_vspb_close = (vspb_open_close_fn)(vu2_base + VU2_VSPB_CLOSE_REAL);
     g_real_vspb_exit  = (vspb_exit_fn)(vu2_base + VU2_VSPB_EXIT_REAL);
     g_real_vspb_dtor1 = (vspb_dtor_fn)(vu2_base + VU2_VSPB_DTOR1_REAL);
     g_real_vspb_dtor2 = (vspb_dtor_fn)(vu2_base + VU2_VSPB_DTOR2_REAL);
+    g_real_vspb_ev    = (vspb_ev_fn)(vu2_base + VU2_VSPB_EV_REAL);
+    g_real_vspb_act   = (vspb_act_fn)(vu2_base + VU2_VSPB_ACT_REAL);
     g_real_get_disp_type = (get_disp_type_fn)(vu2_base + VU2_GET_DISP_TYPE_REAL);
 
     a7r3_dsb();
@@ -728,6 +776,8 @@ int a7r3_pb_focus_install(void)
     *exit_slot      = (unsigned long)(uintptr_t)&vspb_exit_hook;
     *dtor1_slot     = (unsigned long)(uintptr_t)&vspb_dtor1_hook;
     *dtor2_slot     = (unsigned long)(uintptr_t)&vspb_dtor2_hook;
+    *ev_slot        = (unsigned long)(uintptr_t)&vspb_ev_hook;
+    *act_slot       = (unsigned long)(uintptr_t)&vspb_act_hook;
     *disp_type_slot = (unsigned long)(uintptr_t)&pb_get_disp_type_hook;
     a7r3_dsb();
 
@@ -737,6 +787,8 @@ int a7r3_pb_focus_install(void)
     g_vspb_exit_slot    = exit_slot;
     g_vspb_dtor1_slot   = dtor1_slot;
     g_vspb_dtor2_slot   = dtor2_slot;
+    g_vspb_ev_slot      = ev_slot;
+    g_vspb_act_slot     = act_slot;
     g_get_disp_type_got = disp_type_slot;
     g_pb_installed = 1;
     a7r3_dsb();
@@ -753,6 +805,7 @@ void a7r3_pb_focus_remove(void)
 
     a7r3_input_set_nonnative_cb(NULL);
     g_pb_enabled = 0;
+    g_pb_mode = 0;
     g_in_still_pb = 0;
     g_focus_valid = 0;
     a7r3_dsb();
@@ -790,6 +843,14 @@ void a7r3_pb_focus_remove(void)
         *g_vspb_dtor2_slot = g_orig_vspb_dtor2;
         g_vspb_dtor2_slot = NULL;
     }
+    if (g_vspb_ev_slot) {
+        *g_vspb_ev_slot = g_orig_vspb_ev;
+        g_vspb_ev_slot = NULL;
+    }
+    if (g_vspb_act_slot) {
+        *g_vspb_act_slot = g_orig_vspb_act;
+        g_vspb_act_slot = NULL;
+    }
     if (g_get_disp_type_got) {
         *g_get_disp_type_got = g_orig_get_disp_type_got;
         g_get_disp_type_got = NULL;
@@ -800,16 +861,30 @@ void a7r3_pb_focus_remove(void)
     a7r3_log_hex("SDK_PB_RESTORED=", 1UL);
 }
 
+void a7r3_pb_focus_set_mode(int mode)
+{
+    if (mode < 0)
+        mode = 0;
+    if (mode > 2)
+        mode = 2;
+    if (mode == g_pb_mode)
+        return;
+    g_pb_mode = mode;
+    g_pb_enabled = (mode != 0);
+    a7r3_dsb();
+    if (mode == 0)
+        a7r3_fb_pb_box_hide();
+    a7r3_log_hex("SDK_PB_FOCUS=", (unsigned long)mode);
+}
+
+int a7r3_pb_focus_get_mode(void)
+{
+    return g_pb_mode;
+}
+
 void a7r3_pb_focus_set_enabled(int enable)
 {
-    int on = enable ? 1 : 0;
-    if (on == g_pb_enabled)
-        return;
-    g_pb_enabled = on;
-    a7r3_dsb();
-    if (!on)
-        a7r3_fb_pb_box_hide();
-    a7r3_log_hex("SDK_PB_FOCUS=", (unsigned long)on);
+    a7r3_pb_focus_set_mode(enable ? 2 : 0);
 }
 
 int a7r3_pb_focus_get_enabled(void)
@@ -835,6 +910,60 @@ int a7r3_pb_focus_allow_stamp(void)
     if (g_pb_disp_mode == 2 || g_pb_group_type == 2)
         return 0;
     return 1;
+}
+
+static int read_pb_flags(unsigned *out_st, uint8_t *out_enl, uint8_t *out_mov)
+{
+    if (!g_pb_installed || !g_vu2_base)
+        return 0;
+    if (!a7r3_pm_readable((const void *)(g_vu2_base + VU2_CUR_PB_BASE_OFF), 0x30u))
+        return 0;
+    *out_st  = *(const volatile unsigned *)(g_vu2_base + VU2_CUR_PB_BASE_OFF);
+    *out_enl = *(const volatile uint8_t *)(g_vu2_base + VU2_ENLARGE_OPEN_OFF);
+    *out_mov = *(const volatile uint8_t *)(g_vu2_base + VU2_MOVIE_PB_OFF);
+    return 1;
+}
+
+int a7r3_pb_focus_in_playback(void)
+{
+    unsigned st;
+    uint8_t enl, mov;
+    if (!read_pb_flags(&st, &enl, &mov))
+        return 0;
+    if ((st & VU2_PB_BASE_MASK) != VU2_PB_BASE_SINGLE)
+        return 0;
+    if ((st & VU2_OVERLAY_HIDE_MASK) != 0u)
+        return 0;
+    if (enl != 0u || mov != 0u)
+        return 0;
+    return 1;
+}
+
+int a7r3_pb_focus_in_enlarge(void)
+{
+    unsigned st;
+    uint8_t enl, mov;
+    if (!read_pb_flags(&st, &enl, &mov))
+        return 0;
+    if (enl == 0u || mov != 0u)
+        return 0;
+    if ((st & VU2_OVERLAY_HIDE_MASK) != 0u)
+        return 0;
+    return 1;
+}
+
+int a7r3_pb_focus_in_group_cover(void)
+{
+    if (!a7r3_pb_focus_in_playback())
+        return 0;
+    return (g_pb_group_type == 2) ? 1 : 0;
+}
+
+int a7r3_pb_focus_in_group_inside(void)
+{
+    if (!a7r3_pb_focus_in_playback())
+        return 0;
+    return (g_pb_group_type == 3) ? 1 : 0;
 }
 
 void a7r3_pb_focus_tick(int md3_open)
@@ -919,8 +1048,12 @@ void a7r3_pb_focus_tick(int md3_open)
         g_focus_valid = 0;
 
     want = !md3_open && a7r3_pb_focus_allow_stamp();
-    if (want)
-        a7r3_fb_pb_box_show(g_osd_cx, g_osd_cy, 18, 18);
-    else
+    if (want) {
+        if (g_pb_mode == 1)
+            a7r3_fb_pb_box_show(g_osd_cx, g_osd_cy, 9, 9, 1);
+        else
+            a7r3_fb_pb_box_show(g_osd_cx, g_osd_cy, 18, 18, 0);
+    } else {
         a7r3_fb_pb_box_hide();
+    }
 }

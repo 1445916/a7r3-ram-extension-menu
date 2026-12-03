@@ -6,7 +6,11 @@
 int  a7r3_pb_focus_install(void);
 void a7r3_pb_focus_remove(void);
 
-/* Enable or disable rendering the AF reticle over playback images. */
+/* Reticle style mode: 0 = off, 1 = small plain frame, 2 = large brackets + dot. */
+void a7r3_pb_focus_set_mode(int mode);
+int  a7r3_pb_focus_get_mode(void);
+
+/* Compatibility wrappers: enable maps to the large style. */
 void a7r3_pb_focus_set_enabled(int enable);
 int  a7r3_pb_focus_get_enabled(void);
 
@@ -18,5 +22,17 @@ void a7r3_pb_focus_on_disp_mode(int mode);
 
 /* Lock-free visibility check safe to call from GPU ioctl hook. */
 int  a7r3_pb_focus_allow_stamp(void);
+
+/* Context query for gesture module: 1 = single-photo playback, not enlarged. */
+int  a7r3_pb_focus_in_playback(void);
+
+/* Context query for gesture module: 1 = enlarged playback (ViewZoomPb) active. */
+int  a7r3_pb_focus_in_enlarge(void);
+
+/* Context query for gesture module: 1 = collapsed burst group cover (type == 2). */
+int  a7r3_pb_focus_in_group_cover(void);
+
+/* Context query for gesture module: 1 = inside an expanded burst group (type == 3). */
+int  a7r3_pb_focus_in_group_inside(void);
 
 #endif /* A7R3_PB_FOCUS_H */
