@@ -7,6 +7,8 @@
 #include "a7r3_menu_touch.h"
 #include "a7r3_gesture.h"
 #include "a7r3_frame_mask.h"
+#include "a7r3_wifi_band.h"
+#include "a7r3_wifi_cfg.h"
 #include "a7r3_native_tab7.h"
 
 #define GATE_ARM  "/tmp_bt/addon_arm"
@@ -48,6 +50,8 @@ static void *native_tab7_worker(void *arg)
     a7r3_menu_touch_install();
     a7r3_gesture_install();
     a7r3_frame_mask_install();
+    a7r3_wifi_band_install();
+    a7r3_wifi_cfg_install();
 
     if (a7r3_native_tab7_install() != 0)
         a7r3_log_str("SDK_TAB7_INSTALL_ERR\n");
@@ -73,6 +77,8 @@ static void *native_tab7_worker(void *arg)
                 a7r3_frame_mask_set_ratio(0);
 
                 a7r3_native_tab7_remove();
+                a7r3_wifi_cfg_remove();
+                a7r3_wifi_band_remove();
                 a7r3_frame_mask_remove();
                 a7r3_gesture_remove();
                 a7r3_menu_touch_remove();
@@ -96,6 +102,8 @@ static void *native_tab7_worker(void *arg)
         a7r3_menu_touch_tick();
         a7r3_pb_focus_tick(0);
         a7r3_frame_mask_tick();
+        a7r3_wifi_band_tick();
+        a7r3_wifi_cfg_tick();
 
         if (a7r3_menu_touch_take_stats(&mt_taps, &mt_acts)) {
             a7r3_log_hex("SDK_MTOUCH_TAPS=", (unsigned long)mt_taps);

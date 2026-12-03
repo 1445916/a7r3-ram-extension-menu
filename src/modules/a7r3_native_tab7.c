@@ -5,6 +5,7 @@
 #include "a7r3_pb_focus.h"
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_frame_mask.h"
+#include "a7r3_wifi_cfg.h"
 #include "a7r3_sys.h"
 
 /* Verified A7R3 v3.10 viewUnified2.so & libObj.so offsets */
@@ -61,7 +62,8 @@
 #define PROC_ID_EXT_MENU_TOUCH    0x7f0a
 #define PROC_ID_EXT_FRAME_MASK       0x7f0b
 #define PROC_ID_EXT_FRAME_MASK_STYLE 0x7f0c
-#define PROC_ID_EXT_MAX              0x7f0c
+#define PROC_ID_EXT_WIFI5G           0x7f0d
+#define PROC_ID_EXT_MAX              0x7f0d
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -107,6 +109,8 @@
 #define STR_SYN_MASK_STYLE_SEMI   0x7f010028u
 #define STR_SYN_MASK_STYLE_SOLID  0x7f010029u
 #define STR_SYN_MASK_STYLE_LINE   0x7f01002au
+#define STR_SYN_WIFI5G_T          0x7f010040u
+#define STR_SYN_WIFI5G_G          0x7f010041u
 #define STR_SYN_SFX_ITEM_BASE     0x7f010080u
 
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
@@ -230,6 +234,13 @@ static const struct cmn_setting_prop_rec g_page2_recs[] = {
 };
 static const struct cmn_setting_props g_page2_props = { g_page2_recs, 3 };
 
+static const struct cmn_setting_prop_rec g_page3_recs[] = {
+    { 0x00, 0, STR_SYN_TAB_TITLE },
+    { 0x06, 0, STR_SYN_TAB_TITLE },
+    { 0x0b, 1, 1u | 2u },
+};
+static const struct cmn_setting_props g_page3_props = { g_page3_recs, 3 };
+
 #define DECL_TOGGLE_ITEM(TAG, STR_T, STR_G, PROC_ID) \
     static const struct cmn_setting_prop_rec TAG##_recs[] = { \
         { 0x00, 0, (STR_T) }, \
@@ -265,6 +276,8 @@ DECL_TOGGLE_ITEM(g_p2_scan,   STR_SYN_SFX_SCAN_T,   STR_SYN_SFX_SCAN_G,   PROC_I
 DECL_TOGGLE_ITEM(g_p2_mask,   STR_SYN_MASK_T,       STR_SYN_MASK_G,       PROC_ID_EXT_FRAME_MASK)
 DECL_TOGGLE_ITEM(g_p2_mstyle, STR_SYN_MASK_STYLE_T, STR_SYN_MASK_STYLE_G, PROC_ID_EXT_FRAME_MASK_STYLE)
 DECL_EXEC_ITEM  (g_p2_rst,    STR_SYN_RESET_T,      STR_SYN_RESET_G,      PROC_ID_EXT_RESET_ALL)
+
+DECL_TOGGLE_ITEM(g_p3_wifi,  STR_SYN_WIFI5G_T,     STR_SYN_WIFI5G_G,     PROC_ID_EXT_WIFI5G)
 
 #define DECL_OPT_REC(TAG, STR_T, STR_G, ICON, STAT, VAL) \
     static const struct cmn_setting_prop_rec TAG##_recs[] = { \
@@ -318,6 +331,10 @@ DECL_OPT_REC(g_opt_vol0, STR_SYN_VOL_LOW,  STR_SYN_SFX_VOL_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_vol1, STR_SYN_VOL_MID,  STR_SYN_SFX_VOL_G, 0u, 0u, 1u)
 DECL_OPT_REC(g_opt_vol2, STR_SYN_VOL_HIGH, STR_SYN_SFX_VOL_G, 0u, 0u, 2u)
 
+/* 5GHz hotspot ON/OFF */
+DECL_OPT_REC(g_opt_on_wifi,  SONY_STR_ON,  STR_SYN_WIFI5G_G, SONY_ICON_ON,  SONY_STAT_ON,  0u)
+DECL_OPT_REC(g_opt_off_wifi, SONY_STR_OFF, STR_SYN_WIFI5G_G, SONY_ICON_OFF, SONY_STAT_OFF, 1u)
+
 /* Sound track dynamic option table (0..16) */
 static struct cmn_setting_prop_rec g_sfx_opt_recs[A7R3_SFX_MAX_TOTAL][8];
 static struct cmn_setting_props g_sfx_opt_props[A7R3_SFX_MAX_TOTAL];
@@ -369,8 +386,14 @@ static void *g_p2_ptrs[6] = {
     &g_p2_nodes[3], &g_p2_nodes[4], &g_p2_nodes[5]
 };
 
-static struct cmn_setting_node g_page_nodes[2];
-static void *g_tab7_page_ptrs[2] = { &g_page_nodes[0], &g_page_nodes[1] };
+static struct cmn_setting_node g_wifi_opt_nodes[2];
+static void *g_wifi_opt_ptrs[2] = { &g_wifi_opt_nodes[0], &g_wifi_opt_nodes[1] };
+
+static struct cmn_setting_node g_p3_nodes[1];
+static void *g_p3_ptrs[1] = { &g_p3_nodes[0] };
+
+static struct cmn_setting_node g_page_nodes[3];
+static void *g_tab7_page_ptrs[3] = { &g_page_nodes[0], &g_page_nodes[1], &g_page_nodes[2] };
 
 static struct cmn_setting_node g_tab7_node;
 
@@ -458,8 +481,12 @@ static void build_native_tree_nodes(unsigned node_vptr)
 
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
+    zero_node(&g_wifi_opt_nodes[0], node_vptr, NULL, 0, &g_opt_on_wifi_props);
+    zero_node(&g_wifi_opt_nodes[1], node_vptr, NULL, 0, &g_opt_off_wifi_props);
+    zero_node(&g_p3_nodes[0], node_vptr, g_wifi_opt_ptrs, 2, &g_p3_wifi_props);
+    zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 1, &g_page3_props);
 
-    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 2, &g_tab7_props);
+    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 3, &g_tab7_props);
 }
 
 /* =========================================================================
@@ -578,6 +605,8 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_MASK_STYLE_G:      return "设置画幅遮罩的显示风格：半透明黑边、纯黑遮罩或仅显示框线";
     case STR_SYN_MASK_STYLE_SEMI:   return "半透明";
     case STR_SYN_MASK_STYLE_SOLID:  return "纯黑";
+    case STR_SYN_WIFI5G_T:          return "启用 5GHz 热点";
+    case STR_SYN_WIFI5G_G:          return "写入相机配置后热点改用 5GHz（iOS/Android 热点名称不变），需重启相机生效";
     case STR_SYN_MASK_STYLE_LINE:   return "仅框线";
     case STR_SYN_RESET_T:     return "恢复全部默认设置";
     case STR_SYN_RESET_G:     return "将拓展菜单所有增强开关与音效选项恢复为默认关闭";
@@ -751,6 +780,9 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             return 1;
         case PROC_ID_EXT_PB_FOCUS:
             a7r3_pb_focus_set_mode(val);
+            return 1;
+        case PROC_ID_EXT_WIFI5G:
+            (void)a7r3_wifi_cfg_set(val == 0 ? 1u : 0u);
             return 1;
         case PROC_ID_EXT_MENU_TOUCH:
             a7r3_menu_touch_set_enabled(val == 0 ? 1 : 0);
