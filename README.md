@@ -28,35 +28,39 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 当前版本 | [`v2.2.2-native-tab7`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/v2.2.2-native-tab7)（[全部 Releases](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)） |
-| 随仓库内置路径 | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`117,592 bytes`，纯原创零 Sony 固件字节，开箱即用） |
-| SHA-256 校验 | `6a939a9b8878202cdc50f106991c361082fc922111a671c0009a71a11a4b7482` |
+| 当前版本 | [`v2.2.2-native-tab7`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/v2.2.2-native-tab7)（[全部 Releases](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)，`prebuilt/` 已同步包含分支最新编译产物） |
+| 随仓库内置路径 | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`141,096 bytes`，纯原创零 Sony 固件字节，开箱即用） |
+| SHA-256 校验 | `1a413ec94d7ea71b0e7784c842aa881917a6c154cd09c8e0a750efe361a3613c` |
 | 独立 Release 镜像 | [`demo_native_tab7_ram.so`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest/download/demo_native_tab7_ram.so)（仅当删空 `prebuilt/` 且无本地 `build/` 时兜底拉取） |
 
 ---
 
-## 机内功能与菜单一览（2 页共 10 项）
+## 机内功能与菜单一览（2 页共 12 项）
 
-注入成功后，在相机按下 `MENU` 键，顶栏右侧会出现原厂风格的**第 7 个大类「拓展菜单」**（共 2 页、10 个交互项）：
+注入成功后，在相机按下 `MENU` 键，顶栏右侧会出现原厂风格的**第 7 个大类「拓展菜单」**（共 2 页、12 个交互项）：
 
 | 页码 | 菜单项 | 类型 | 功能说明 |
 | --- | --- | --- | --- |
 | 第 1 页 | **屏蔽曝光补偿波轮** | 开关 | 拦截物理 EV 曝光补偿拨盘事件与轮询状态，防止误触改变曝光 |
 | 第 1 页 | **水平仪与直方图同显** | 开关 | 在电子水平仪模式下同步叠显实时直方图（依赖运行时校验载荷，无载荷时自动置灰并安全透传） |
-| 第 1 页 | **相册显示焦点位置** | 开关 | 回放照片时自动解析 EXIF Sony MakerNote (`0x2027`) 并叠绘像素级无损对焦红框；兼容连拍组、`DISP`、放大与 `MENU` 退让，支持三缓冲采样并在删除等原生弹窗期间自动抑制防遮挡 |
-| 第 1 页 | **菜单触摸控制** | 开关 | 为原生按键式菜单注入纯内存触摸控制：支持 7 大类点击直达、标题栏翻页、行项点击、二级滚动弹窗及白平衡左侧滚轮点选 |
+| 第 1 页 | **相册显示焦点位置** | 三模式选择 | 回放照片时自动解析 EXIF Sony MakerNote (`0x2027`) 并叠绘像素级无损对焦框（`关闭` / `小` / `大`）；兼容连拍组、`DISP`、放大与 `MENU` 退让，支持三缓冲采样并在删除等原生弹窗期间自动抑制防遮挡 |
+| 第 1 页 | **菜单触摸控制** | 开关 | 为原生按键式界面注入纯内存触摸控制：支持 7 大类点击直达、标题栏翻页、行项点击、二级滚动弹窗、白平衡左侧滚轮点选，以及相册左右滑动翻页、双指缩放、连拍组封面单击进入与组内 1× 双指捏合退出 |
 | 第 1 页 | **快门自定义音效** | 四模式选择 | 控制自定义快门音触发时机（`关闭` / `机械快门启用` / `电子快门启用` / `均启用`），通过机身扬声器 ADF 通道异步播放 |
 | 第 1 页 | **快门音效音量** | 三档选择 | 调节自定义快门音播放音量（`低` / `中` / `高`） |
 | 第 2 页 | **选择快门音效** | 列表选择 | 选择唯一内置测试音效（`内置测试音效`）或 SD 卡 `/SHUTTER_SFX/` 目录下扫描到的 `.wav` 音效 |
 | 第 2 页 | **试听当前快门音效** | 执行 | 立即通过机身扬声器试听当前选中的快门音效 |
 | 第 2 页 | **刷新SD卡音效列表** | 执行 + 弹窗 | 重新扫描卡槽 1 / 卡槽 2（含 exFAT / FAT32）`/SHUTTER_SFX/` 目录下的 `.wav` 文件，并弹出扫描结果提示框 |
-| 第 2 页 | **恢复全部默认设置** | 执行 | 一键将拓展菜单内所有增强开关与音效选项恢复为默认关闭状态 |
+| 第 2 页 | **实时取景画幅遮罩** | 四档选择 | 在实时取景画面通过原生 `ACT_IconGridLine` GPU 合成叠加 `关闭` / `4:3` / `1:1` / `2.35:1` 构图遮罩 |
+| 第 2 页 | **遮罩显示样式** | 三档选择 | 设置实时取景画幅遮罩的显示风格：`半透明` / `纯黑` / `仅框线` |
+| 第 2 页 | **恢复全部默认设置** | 执行 | 一键将拓展菜单内所有增强开关、遮罩与音效选项恢复为默认关闭状态 |
 
 ### 模块与源码对应关系
 
 - 入口与线程管理：[`src/entries/demo_native_tab7.c`](src/entries/demo_native_tab7.c)
 - 原生第 7 大类与设置节点树：[`src/modules/a7r3_native_tab7.c`](src/modules/a7r3_native_tab7.c)
 - 纯内存菜单触摸控制：[`src/modules/a7r3_menu_touch.c`](src/modules/a7r3_menu_touch.c)
+- 触控手势与连拍组手势：[`src/modules/a7r3_gesture.c`](src/modules/a7r3_gesture.c)
+- 实时取景画幅遮罩（GPU 合成）：[`src/modules/a7r3_frame_mask.c`](src/modules/a7r3_frame_mask.c)
 - 水平仪与直方图同显：[`src/modules/a7r3_dual_hud.c`](src/modules/a7r3_dual_hud.c) —— 运行时从 `/tmp_bt/dual_hud_payload.bin` 读取载荷，加载前执行 `DHUD` 魔数、精确长度 `2380` 与 FNV-1a-32 校验，失败即降级透传；**编译出的 `.so` 本身含零字节 Sony 布局数据**
 - 回放对焦点显示：[`src/modules/a7r3_pb_focus.c`](src/modules/a7r3_pb_focus.c)
 - 电子快门自定义音效：[`src/modules/a7r3_shutter_sfx.c`](src/modules/a7r3_shutter_sfx.c)
@@ -169,7 +173,7 @@ a7r3-ram-extension-menu/
 ├── prebuilt/                          # 随仓库内置纯原创预编译 .so（开箱即用，零专有固件字节）
 ├── src/
 │   ├── core/                          # 核心 SDK：系统调用、显存读取、绘制、输入与按键钩子
-│   ├── modules/                       # 功能模块：第 7 大类、菜单触摸、双显、回放对焦、快门音效
+│   ├── modules/                       # 功能模块：第 7 大类、菜单触摸、手势、画幅遮罩、双显、对焦、音效
 │   ├── entries/                       # 主线入口：demo_native_tab7.c
 │   └── legacy/                        # 已暂停开发的 MD3 / 早期示例归档（默认不参与编译）
 ├── tools/
