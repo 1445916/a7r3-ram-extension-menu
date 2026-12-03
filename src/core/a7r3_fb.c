@@ -53,12 +53,14 @@ static volatile unsigned g_pb_px_cnt;
 static volatile int g_pb_box_active;
 static volatile int g_pb_in_ioctl;
 static volatile int g_pb_updating;
+static volatile int g_pb_stamp_abort;   /* hide() asks in-flight stamp to stop */
 static volatile int g_pb_suppress;      /* a non-nav key may open a native dialog */
 static volatile unsigned g_pb_suppress_ms;
 static int g_pb_cur_cx = -1;
 static int g_pb_cur_cy = -1;
 static int g_pb_cur_hw = -1;
 static int g_pb_cur_hh = -1;
+static int g_pb_cur_style = -1;
 
 static void blit32(volatile void *dst_p, const void *src_p, unsigned bytes)
 {
@@ -397,7 +399,7 @@ static void pb_fill_rect_list(int x0, int y0, int w, int h, uint16_t color)
             pb_set_px(x0 + dx, y0 + dy, color);
 }
 
-static void pb_build_reticle(int cx, int cy, int hw, int hh)
+static void pb_build_reticle(int cx, int cy, int hw, int hh, int style)
 {
     uint16_t col_fg = A7R3_RGBA4444(2, 15, 4, 15);
     uint16_t col_bg = A7R3_RGBA4444(0, 0, 0, 14);
@@ -411,6 +413,23 @@ static void pb_build_reticle(int cx, int cy, int hw, int hh)
     if (arm > hh)
         arm = hh;
     g_pb_px_cnt = 0u;
+
+    if (style == 1) {
+        /* Small plain full frame, no center dot. */
+        int w = 2 * hw + 1;
+        int h = 2 * hh + 1;
+
+        pb_fill_rect_list(x0 - 1, y0 - 1, w + 2, t + 2, col_bg);
+        pb_fill_rect_list(x0 - 1, y1 - 2, w + 2, t + 2, col_bg);
+        pb_fill_rect_list(x0 - 1, y0 - 1, t + 2, h + 2, col_bg);
+        pb_fill_rect_list(x1 - 2, y0 - 1, t + 2, h + 2, col_bg);
+
+        pb_fill_rect_list(x0, y0, w, t, col_fg);
+        pb_fill_rect_list(x0, y1 - 1, w, t, col_fg);
+        pb_fill_rect_list(x0, y0, t, h, col_fg);
+        pb_fill_rect_list(x1 - 1, y0, t, h, col_fg);
+        return;
+    }
 
     /* 1px dark outline around 4 corner brackets & center dot */
     pb_fill_rect_list(x0 - 1, y0 - 1, arm + 2, t + 2, col_bg);
@@ -449,6 +468,10 @@ static void pb_stamp_pixels(int refresh_orig)
     if (!g_fb_ok || !n)
         return;
     for (i = 0u; i < n; i++) {
+        if ((i & 63u) == 0u && g_pb_stamp_abort) {
+            a7r3_dsb();
+            return;
+        }
         unsigned x = g_pb_px[i].x;
         unsigned y = g_pb_px[i].y;
         unsigned off = y * A7R3_FB_W + x;
@@ -456,9 +479,6 @@ static void pb_stamp_pixels(int refresh_orig)
         uint16_t curb = g_flip_vb[off];
         uint16_t drawn = g_pb_px[i].drawn;
         if (refresh_orig) {
-            /* flipB is the buffer the native UI presents; use it as the photo
-             * baseline first so restore detection is not poisoned by a stale
-             * flipA frame. */
             if (curb != drawn)
                 g_pb_px[i].orig = curb;
             else if (cur != drawn)
@@ -600,31 +620,65 @@ void a7r3_fb_pb_box_native_draw(void)
 void a7r3_fb_pb_box_hide(void)
 {
     unsigned i, n;
-    int spin;
+    int spin, pass;
 
     if (!g_pb_box_active && g_pb_px_cnt == 0u)
         return;
     g_pb_suppress = 0;
+    g_pb_stamp_abort = 1;
     g_pb_updating = 1;
     g_pb_box_active = 0;
     a7r3_dsb();
-    for (spin = 0; spin < 20 && g_pb_in_ioctl; spin++)
+    /* Ask any in-flight ioctl stamp to abort (checks every 64 px), then wait
+     * for it to finish. 500ms cap covers worst-case decode preemption. */
+    for (spin = 0; spin < 500 && g_pb_in_ioctl; spin++)
         a7r3_nanosleep_ms(1u);
 
     n = g_pb_px_cnt;
     if (g_fb_ok && n) {
+        for (pass = 0; pass < 3; pass++) {
+            int dirty = 0;
+            for (i = 0u; i < n; i++) {
+                unsigned x = g_pb_px[i].x;
+                unsigned y = g_pb_px[i].y;
+                unsigned off = y * A7R3_FB_W + x;
+                unsigned mz = a7r3_morton_index(x, y);
+                uint16_t drawn = g_pb_px[i].drawn;
+                uint16_t orig = g_pb_px[i].orig;
+                if (g_flip_va[off] == drawn) {
+                    g_flip_va[off] = orig;
+                    dirty = 1;
+                }
+                if (g_flip_vb[off] == drawn) {
+                    g_flip_vb[off] = orig;
+                    dirty = 1;
+                }
+                if (g_ren_va[mz] == drawn) {
+                    g_ren_va[mz] = orig;
+                    dirty = 1;
+                }
+            }
+            a7r3_dsb();
+            if (!dirty)
+                break;
+            a7r3_nanosleep_ms(1u);
+        }
+        /* Re-check after a short settle: a stamp that was preempted may resume
+         * and write up to 63 px before seeing the abort flag. Catch those. */
+        a7r3_nanosleep_ms(2u);
         for (i = 0u; i < n; i++) {
             unsigned x = g_pb_px[i].x;
             unsigned y = g_pb_px[i].y;
             unsigned off = y * A7R3_FB_W + x;
+            unsigned mz = a7r3_morton_index(x, y);
             uint16_t drawn = g_pb_px[i].drawn;
             uint16_t orig = g_pb_px[i].orig;
             if (g_flip_va[off] == drawn)
                 g_flip_va[off] = orig;
             if (g_flip_vb[off] == drawn)
                 g_flip_vb[off] = orig;
-            if (g_ren_va[a7r3_morton_index(x, y)] == drawn)
-                g_ren_va[a7r3_morton_index(x, y)] = orig;
+            if (g_ren_va[mz] == drawn)
+                g_ren_va[mz] = orig;
         }
         a7r3_dsb();
     }
@@ -633,12 +687,14 @@ void a7r3_fb_pb_box_hide(void)
     g_pb_cur_cy = -1;
     g_pb_cur_hw = -1;
     g_pb_cur_hh = -1;
+    g_pb_cur_style = -1;
     a7r3_dsb();
+    g_pb_stamp_abort = 0;
     g_pb_updating = 0;
     a7r3_dsb();
 }
 
-void a7r3_fb_pb_box_show(int cx, int cy, int half_w, int half_h)
+void a7r3_fb_pb_box_show(int cx, int cy, int half_w, int half_h, int style)
 {
     int spin;
 
@@ -659,7 +715,8 @@ void a7r3_fb_pb_box_show(int cx, int cy, int half_w, int half_h)
 
     if (g_pb_suppress &&
         (g_pb_cur_cx != cx || g_pb_cur_cy != cy ||
-         g_pb_cur_hw != half_w || g_pb_cur_hh != half_h)) {
+         g_pb_cur_hw != half_w || g_pb_cur_hh != half_h ||
+         g_pb_cur_style != style)) {
         /* The focus point moved: a new still image replaced the dialog. */
         g_pb_suppress = 0;
         a7r3_dsb();
@@ -667,7 +724,8 @@ void a7r3_fb_pb_box_show(int cx, int cy, int half_w, int half_h)
 
     if (g_pb_box_active &&
         g_pb_cur_cx == cx && g_pb_cur_cy == cy &&
-        g_pb_cur_hw == half_w && g_pb_cur_hh == half_h) {
+        g_pb_cur_hw == half_w && g_pb_cur_hh == half_h &&
+        g_pb_cur_style == style) {
         int st = pb_box_sample_state();
         if (pb_suppress_hold(st))
             return;
@@ -690,12 +748,13 @@ void a7r3_fb_pb_box_show(int cx, int cy, int half_w, int half_h)
     a7r3_dsb();
     for (spin = 0; spin < 20 && g_pb_in_ioctl; spin++)
         a7r3_nanosleep_ms(1u);
-    pb_build_reticle(cx, cy, half_w, half_h);
+    pb_build_reticle(cx, cy, half_w, half_h, style);
     pb_stamp_pixels(1);
     g_pb_cur_cx = cx;
     g_pb_cur_cy = cy;
     g_pb_cur_hw = half_w;
     g_pb_cur_hh = half_h;
+    g_pb_cur_style = style;
     a7r3_dsb();
     g_pb_box_active = 1;
     a7r3_dsb();
@@ -721,15 +780,17 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
         if (guard && g_guard_active) {
             g_ioh_repairs += repair_surface_bands(g_flip_va, g_pack_linear);
             g_ioh_repairs += repair_surface_bands(g_flip_vb, g_pack_linear);
-        } else if (!g_guard_active && g_pb_box_active && !g_pb_updating &&
-                   a7r3_pb_focus_allow_stamp()) {
-            g_pb_in_ioctl = 1;
-            a7r3_dsb();
-            if (!g_guard_active && g_pb_box_active && !g_pb_updating &&
-                a7r3_pb_focus_allow_stamp())
-                a7r3_fb_pb_box_native_draw();
-            g_pb_in_ioctl = 0;
-            a7r3_dsb();
+        } else if (!g_guard_active) {
+            if (g_pb_box_active && !g_pb_updating &&
+                a7r3_pb_focus_allow_stamp()) {
+                g_pb_in_ioctl = 1;
+                a7r3_dsb();
+                if (!g_guard_active && g_pb_box_active && !g_pb_updating &&
+                    a7r3_pb_focus_allow_stamp())
+                    a7r3_fb_pb_box_native_draw();
+                g_pb_in_ioctl = 0;
+                a7r3_dsb();
+            }
         }
     }
     return rc;

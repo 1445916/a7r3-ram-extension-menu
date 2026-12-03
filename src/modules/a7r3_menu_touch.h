@@ -19,4 +19,7 @@ void a7r3_menu_touch_tick(void);
 
 int  a7r3_menu_touch_take_stats(unsigned *out_taps, unsigned *out_actions);
 
+/* Context query: 1 = native settings menu is currently open. */
+int  a7r3_menu_touch_menu_open(void);
+
 #endif /* A7R3_MENU_TOUCH_H */
