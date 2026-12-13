@@ -106,12 +106,238 @@ static struct vid_props g_preset_props[VID_PRESET_COUNT];
 
 static int g_vid_installed;
 static int g_vid_ready;
+static int g_nr_ready;
+static int g_dcv_ready;
 static volatile int g_vid_enabled;
 static int g_os_mode;     /* 0=auto, 1=FF4K, 2=S35 5K */
 static int g_gop_mode;    /* 0=stock, 1=half, 2=6-frame */
 static int g_max_tier;    /* 0=200M, 1=250M */
 static int g_codec_mode;  /* 0=H.264 stock, 1=H.265 */
+static int g_nr_mode;     /* 0=stock, 1=CAMNRMOV off, 2=CAMNRMOV+CAMNRSTL off */
+static int g_dcv_mode;    /* 0=stock, 1=DCV Soft 50% */
 static unsigned g_active_virt_val;
+
+/* DCV Soft 50%: verified A7R3 v3.10 /usr/sabin movie deconvolution tables */
+#define DCV_TBL_COUNT       2u
+#define DCV_TBL_BYTES       10728u
+#define DCV_DATA_OFF        144u
+#define DCV_ZONES           63u
+#define DCV_TAPS            84u
+#define DCV_CENTRE_TAP      40u
+#define DCV_STAGE_DIR       "/tmp_bt/dcv_soft"
+#define DCV_S_IFMT          0170000u
+#define DCV_S_IFREG         0100000u
+#define DCV_S_IFDIR         0040000u
+
+struct dcv_table_spec {
+    const char *dst_path;
+    const char *src_path;
+    uint32_t    stock_fnv;
+    uint32_t    soft50_fnv;
+};
+
+static const struct dcv_table_spec g_dcv_specs[DCV_TBL_COUNT] = {
+    { "/usr/sabin/dcv_psf_table_movie.bin",
+      "/tmp_bt/dcv_soft/dcv_psf_table_movie.bin",
+      0xc895f1e0u, 0x6d9baa01u },
+    { "/usr/sabin/dcv_psf_table_movie_4k.bin",
+      "/tmp_bt/dcv_soft/dcv_psf_table_movie_4k.bin",
+      0xf7a5de6eu, 0x3c2f6e07u },
+};
+
+static uint8_t g_dcv_buf[DCV_TBL_BYTES];
+
+static uint32_t dcv_fnv1a(const uint8_t *p, uint32_t n)
+{
+    uint32_t h = 0x811c9dc5u;
+    uint32_t i;
+    for (i = 0u; i < n; i++)
+        h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+
+static int dcv_read_exact(const char *path, uint8_t *buf, uint32_t want)
+{
+    int fd = a7r3_open(path, A7R3_O_RDONLY, 0);
+    uint32_t pos = 0u;
+    uint8_t extra;
+    long r;
+    if (fd < 0)
+        return -1;
+    while (pos < want) {
+        r = a7r3_read(fd, buf + pos, want - pos);
+        if (r <= 0L)
+            break;
+        pos += (uint32_t)r;
+    }
+    if (pos == want) {
+        r = a7r3_read(fd, &extra, 1u);
+        if (r != 0L)
+            pos = 0u;
+    }
+    a7r3_close(fd);
+    return (pos == want) ? 0 : -1;
+}
+
+static int dcv_stat_of(long sys_nr, long arg, uint32_t *out_mode, uint32_t out_id[4])
+{
+    uint32_t st[26];
+    if (a7r3_sys3(sys_nr, arg, (long)(uintptr_t)st, 0L) < 0L)
+        return -1;
+    if (out_mode)
+        *out_mode = st[4];
+    if (out_id) {
+        out_id[0] = st[0];
+        out_id[1] = st[1];
+        out_id[2] = st[24];
+        out_id[3] = st[25];
+    }
+    return 0;
+}
+
+static int dcv_own_mount(unsigned idx)
+{
+    uint32_t a[4], b[4];
+    if (dcv_stat_of(A7R3_SYS_STAT64, (long)(uintptr_t)g_dcv_specs[idx].src_path, NULL, a) != 0)
+        return 0;
+    if (dcv_stat_of(A7R3_SYS_STAT64, (long)(uintptr_t)g_dcv_specs[idx].dst_path, NULL, b) != 0)
+        return 0;
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
+}
+
+static int dcv_staging_dir_ok(void)
+{
+    long rc = a7r3_sys3(A7R3_SYS_MKDIR, (long)(uintptr_t)DCV_STAGE_DIR, 0755L, 0L);
+    uint32_t mode = 0u;
+    if (rc < 0L && rc != -17L /* EEXIST */)
+        return 0;
+    if (dcv_stat_of(A7R3_SYS_LSTAT64, (long)(uintptr_t)DCV_STAGE_DIR, &mode, NULL) != 0)
+        return 0;
+    return (mode & DCV_S_IFMT) == DCV_S_IFDIR;
+}
+
+static int dcv_write_file(const char *path, const uint8_t *buf, uint32_t len)
+{
+    uint32_t mode = 0u;
+    uint32_t pos = 0u;
+    int fd;
+
+    if (dcv_stat_of(A7R3_SYS_LSTAT64, (long)(uintptr_t)path, &mode, NULL) == 0 &&
+        (mode & DCV_S_IFMT) != DCV_S_IFREG)
+        return -1;
+    fd = a7r3_open(path, A7R3_O_WRONLY | A7R3_O_CREAT | A7R3_O_TRUNC | A7R3_O_NOFOLLOW, 0644);
+    if (fd < 0)
+        return -1;
+    if (dcv_stat_of(A7R3_SYS_FSTAT64, (long)fd, &mode, NULL) != 0 ||
+        (mode & DCV_S_IFMT) != DCV_S_IFREG) {
+        a7r3_close(fd);
+        return -1;
+    }
+    while (pos < len) {
+        long w = a7r3_write(fd, buf + pos, len - pos);
+        if (w <= 0L) {
+            a7r3_close(fd);
+            return -1;
+        }
+        pos += (uint32_t)w;
+    }
+    a7r3_close(fd);
+    return 0;
+}
+
+static int32_t dcv_half_round(int32_t v)
+{
+    uint32_t a = (uint32_t)(v < 0 ? -v : v);
+    int32_t q = (int32_t)((a + 1u) >> 1);
+    return (v < 0) ? -q : q;
+}
+
+static int16_t dcv_rd16(const uint8_t *p)
+{
+    return (int16_t)(uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static void dcv_wr16(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)(v & 0xff);
+    p[1] = (uint8_t)((v >> 8) & 0xff);
+}
+
+static int dcv_scale_50(uint8_t *buf)
+{
+    uint32_t z, k;
+    for (z = 0u; z < DCV_ZONES; z++) {
+        uint8_t *rec = buf + DCV_DATA_OFF + z * (DCV_TAPS * 2u);
+        int32_t sum = 0;
+        int32_t out_sum = 0;
+        int32_t c;
+        for (k = 0u; k < DCV_TAPS; k++) {
+            int32_t v = (int32_t)dcv_rd16(rec + 2u * k);
+            int32_t s = dcv_half_round(v);
+            sum += v;
+            out_sum += s;
+            dcv_wr16(rec + 2u * k, s);
+        }
+        c = (int32_t)dcv_rd16(rec + 2u * DCV_CENTRE_TAP) + dcv_half_round(sum) - out_sum;
+        if (c < -32768 || c > 32767)
+            return -1;
+        dcv_wr16(rec + 2u * DCV_CENTRE_TAP, c);
+    }
+    return 0;
+}
+
+static unsigned dcv_apply(int on)
+{
+    unsigned i;
+    unsigned active_mask = 0u;
+    int dir_ok = on ? dcv_staging_dir_ok() : 0;
+
+    for (i = 0u; i < DCV_TBL_COUNT; i++) {
+        uint32_t h;
+        if (dcv_read_exact(g_dcv_specs[i].dst_path, g_dcv_buf, DCV_TBL_BYTES) != 0)
+            continue;
+        h = dcv_fnv1a(g_dcv_buf, DCV_TBL_BYTES);
+
+        if (on) {
+            if (h == g_dcv_specs[i].soft50_fnv) {
+                if (dcv_own_mount(i))
+                    active_mask |= (1u << i);
+                continue;
+            }
+            if (h != g_dcv_specs[i].stock_fnv || !dir_ok)
+                continue;
+            if (dcv_scale_50(g_dcv_buf) != 0 ||
+                dcv_fnv1a(g_dcv_buf, DCV_TBL_BYTES) != g_dcv_specs[i].soft50_fnv)
+                continue;
+            if (dcv_write_file(g_dcv_specs[i].src_path, g_dcv_buf, DCV_TBL_BYTES) != 0)
+                continue;
+            if (a7r3_sys4(A7R3_SYS_MOUNT,
+                          (long)(uintptr_t)g_dcv_specs[i].src_path,
+                          (long)(uintptr_t)g_dcv_specs[i].dst_path,
+                          0L, A7R3_MS_BIND, 0L, 0L) < 0L)
+                continue;
+            if (dcv_read_exact(g_dcv_specs[i].dst_path, g_dcv_buf, DCV_TBL_BYTES) != 0 ||
+                dcv_fnv1a(g_dcv_buf, DCV_TBL_BYTES) != g_dcv_specs[i].soft50_fnv ||
+                !dcv_own_mount(i)) {
+                a7r3_sys2(A7R3_SYS_UMOUNT2,
+                          (long)(uintptr_t)g_dcv_specs[i].dst_path,
+                          A7R3_MNT_DETACH);
+                continue;
+            }
+            active_mask |= (1u << i);
+        } else {
+            if (h == g_dcv_specs[i].stock_fnv || !dcv_own_mount(i))
+                continue;
+            a7r3_sys2(A7R3_SYS_UMOUNT2,
+                      (long)(uintptr_t)g_dcv_specs[i].dst_path,
+                      A7R3_MNT_DETACH);
+            if (dcv_read_exact(g_dcv_specs[i].dst_path, g_dcv_buf, DCV_TBL_BYTES) != 0 ||
+                dcv_fnv1a(g_dcv_buf, DCV_TBL_BYTES) != g_dcv_specs[i].stock_fnv)
+                active_mask |= (1u << i);
+        }
+    }
+    return active_mask;
+}
 
 static unsigned long g_cc_base;
 static volatile unsigned long *g_movrec_vt_slot;
@@ -136,6 +362,11 @@ static void slot_lock_release(void)
 static long video_kcmd_query(void)
 {
     return a7r3_sys3(A7R3_SYS_WRITE, (long)A7R3_LUT_FD_VIDEO, 0L, (long)A7R3_VID_CMD_QUERY);
+}
+
+static long video_kcmd_nr_query(void)
+{
+    return a7r3_sys3(A7R3_SYS_WRITE, (long)A7R3_LUT_FD_VIDEO, 0L, (long)A7R3_VID_CMD_NR_QUERY);
 }
 
 static long video_kcmd_unhook(void)
@@ -193,18 +424,23 @@ static void push_kernel_config(void)
     const struct vid_preset_desc *p = g_active_virt_val ? find_preset(g_active_virt_val) : NULL;
     long rc;
 
-    if (!g_vid_ready)
+    if (!g_vid_ready && !g_nr_ready)
         return;
 
-    sync_hevc_mux();
+    if (g_vid_ready)
+        sync_hevc_mux();
 
     cfg.magic = A7R3_VID_MAGIC;
-    cfg.flags = g_vid_enabled ? A7R3_VID_FLAG_ENABLED : 0u;
-    if (g_vid_enabled && g_codec_mode == 1)
+    cfg.flags = (g_vid_ready && g_vid_enabled) ? A7R3_VID_FLAG_ENABLED : 0u;
+    if (g_vid_ready && g_vid_enabled && g_codec_mode == 1)
         cfg.flags |= A7R3_VID_FLAG_HEVC;
-    cfg.bitrate_mbps = (g_vid_enabled && p) ? effective_mbps(p) : 0u;
-    cfg.oversample = (g_vid_enabled && p) ? effective_oversample(p) : A7R3_VID_OS_OFF;
-    cfg.gop_mode = g_vid_enabled ? (uint8_t)g_gop_mode : (uint8_t)A7R3_VID_GOP_STOCK;
+    if (g_nr_ready && g_nr_mode >= 1)
+        cfg.flags |= A7R3_VID_FLAG_NR_MOV;
+    if (g_nr_ready && g_nr_mode >= 2)
+        cfg.flags |= A7R3_VID_FLAG_NR_STL;
+    cfg.bitrate_mbps = (g_vid_ready && g_vid_enabled && p) ? effective_mbps(p) : 0u;
+    cfg.oversample = (g_vid_ready && g_vid_enabled && p) ? effective_oversample(p) : A7R3_VID_OS_OFF;
+    cfg.gop_mode = (g_vid_ready && g_vid_enabled) ? (uint8_t)g_gop_mode : (uint8_t)A7R3_VID_GOP_STOCK;
     cfg.reserved = 0u;
 
     rc = a7r3_sys3(A7R3_SYS_WRITE, (long)A7R3_LUT_FD_VIDEO,
@@ -388,55 +624,55 @@ static int movrec_getsub_hook(struct vid_cmn_node *self, void ***out_children, i
 int a7r3_video_mod_install(void)
 {
     unsigned long cc_base;
-    volatile unsigned long *vt_slot;
-    long rc;
+    long rc, nr_rc;
 
     if (g_vid_installed)
         return 0;
 
+    g_dcv_ready = 1;
+    g_dcv_mode = (dcv_own_mount(0u) || dcv_own_mount(1u)) ? 1 : 0;
+    nr_rc = video_kcmd_nr_query();
+    g_nr_ready = (nr_rc >= 0L) ? 1 : 0;
+    g_nr_mode = 0;
+
     cc_base = a7r3_mod_base("/CautionConfig.so");
-    if (!cc_base) {
-        a7r3_log_hex("SDK_VID_READY=", 0UL);
-        g_vid_ready = 0;
-        g_vid_installed = 1;
-        return 0;
-    }
+    rc = cc_base ? video_kcmd_query() : -1L;
+    if (cc_base && rc >= 0L) {
+        volatile unsigned long *vt_slot;
+        init_preset_props();
+        g_cc_base = cc_base;
 
-    rc = video_kcmd_query();
-    if (rc < 0L) {
-        a7r3_log_hex("SDK_VID_READY=", 0UL);
-        g_vid_ready = 0;
-        g_vid_installed = 1;
-        return 0;
-    }
+        vt_slot = (volatile unsigned long *)(cc_base + CC_MOVREC_VTABLE_GETSUB_SLOT);
+        if (a7r3_pm_writable((const void *)vt_slot, 4u) &&
+            *vt_slot == (cc_base + CC_GETSUB_REAL)) {
+            g_orig_movrec_getsub = *vt_slot;
+            g_real_movrec_getsub = (vid_getsub_fn)(uintptr_t)(*vt_slot);
+            a7r3_dsb();
+            *vt_slot = (unsigned long)(uintptr_t)&movrec_getsub_hook;
+            a7r3_dsb();
+            g_movrec_vt_slot = vt_slot;
+            a7r3_log_hex("SDK_VID_CC_HOOK=", 1UL);
+        } else {
+            a7r3_log_hex("SDK_VID_CC_HOOK=", 0UL);
+        }
 
-    init_preset_props();
-    g_cc_base = cc_base;
-
-    vt_slot = (volatile unsigned long *)(cc_base + CC_MOVREC_VTABLE_GETSUB_SLOT);
-    if (a7r3_pm_writable((const void *)vt_slot, 4u) &&
-        *vt_slot == (cc_base + CC_GETSUB_REAL)) {
-        g_orig_movrec_getsub = *vt_slot;
-        g_real_movrec_getsub = (vid_getsub_fn)(uintptr_t)(*vt_slot);
-        a7r3_dsb();
-        *vt_slot = (unsigned long)(uintptr_t)&movrec_getsub_hook;
-        a7r3_dsb();
-        g_movrec_vt_slot = vt_slot;
-        a7r3_log_hex("SDK_VID_CC_HOOK=", 1UL);
+        g_vid_ready = 1;
+        g_vid_enabled = (rc > 0L) ? 1 : 0;
+        g_os_mode = 0;
+        g_gop_mode = 0;
+        g_max_tier = 0;
+        g_codec_mode = 0;
+        g_active_virt_val = 0u;
     } else {
-        a7r3_log_hex("SDK_VID_CC_HOOK=", 0UL);
+        g_vid_ready = 0;
     }
 
-    g_vid_ready = 1;
-    g_vid_enabled = (rc > 0L) ? 1 : 0;
-    g_os_mode = 0;
-    g_gop_mode = 0;
-    g_max_tier = 0;
-    g_codec_mode = 0;
-    g_active_virt_val = 0u;
     g_vid_installed = 1;
-
-    a7r3_log_hex("SDK_VID_READY=", 0x10000UL | (unsigned long)g_vid_enabled);
+    a7r3_log_hex("SDK_VID_READY=",
+                 ((unsigned long)g_dcv_ready << 20) |
+                 ((unsigned long)g_nr_ready << 16) |
+                 ((unsigned long)g_vid_ready << 8) |
+                 (unsigned long)g_vid_enabled);
     return 0;
 }
 
@@ -446,10 +682,14 @@ void a7r3_video_mod_remove(void)
         return;
 
     g_vid_enabled = 0;
+    g_nr_mode = 0;
     g_active_virt_val = 0u;
+    if (g_dcv_ready && g_dcv_mode)
+        (void)dcv_apply(0);
+    g_dcv_mode = 0;
     a7r3_hevc_mux_remove();
     restore_all_movrec_nodes();
-    if (g_vid_ready)
+    if (g_vid_ready || g_nr_ready)
         video_kcmd_unhook();
 
     if (g_movrec_vt_slot) {
@@ -460,6 +700,8 @@ void a7r3_video_mod_remove(void)
 
     g_cc_base = 0UL;
     g_vid_ready = 0;
+    g_nr_ready = 0;
+    g_dcv_ready = 0;
     g_vid_installed = 0;
     a7r3_log_hex("SDK_VID_RESTORED=", 1UL);
 }
@@ -467,6 +709,16 @@ void a7r3_video_mod_remove(void)
 int a7r3_video_mod_is_ready(void)
 {
     return g_vid_installed && g_vid_ready;
+}
+
+int a7r3_video_mod_nr_is_ready(void)
+{
+    return g_vid_installed && g_nr_ready;
+}
+
+int a7r3_video_mod_dcv_is_ready(void)
+{
+    return g_vid_installed && g_dcv_ready;
 }
 
 int a7r3_video_mod_get_enabled(void)
@@ -484,7 +736,7 @@ void a7r3_video_mod_set_enabled(int on)
         g_active_virt_val = 0u;
         a7r3_hevc_mux_remove();
         restore_all_movrec_nodes();
-        video_kcmd_unhook();
+        push_kernel_config();
         a7r3_log_hex("SDK_VID_SET=", 0UL);
         return;
     }
@@ -549,15 +801,56 @@ void a7r3_video_mod_set_codec(int mode)
         push_kernel_config();
 }
 
+int a7r3_video_mod_get_nr_mode(void)
+{
+    return g_nr_mode;
+}
+
+void a7r3_video_mod_set_nr_mode(int mode)
+{
+    if (mode < 0 || mode >= (int)A7R3_VID_NR_OPT_COUNT)
+        mode = 0;
+    if (!a7r3_video_mod_nr_is_ready()) {
+        g_nr_mode = 0;
+        return;
+    }
+    g_nr_mode = mode;
+    push_kernel_config();
+    a7r3_log_hex("SDK_VID_NR=", (unsigned long)g_nr_mode);
+}
+
+int a7r3_video_mod_get_dcv_mode(void)
+{
+    return g_dcv_mode;
+}
+
+void a7r3_video_mod_set_dcv_mode(int mode)
+{
+    unsigned mask;
+    int want = mode ? 1 : 0;
+    if (!a7r3_video_mod_dcv_is_ready()) {
+        g_dcv_mode = 0;
+        return;
+    }
+    mask = dcv_apply(want);
+    g_dcv_mode = want ? ((mask != 0u) ? 1 : 0) : 0;
+    a7r3_log_hex("SDK_VID_DCV=", ((unsigned long)want << 8) | (unsigned long)mask);
+}
+
 void a7r3_video_mod_reset(void)
 {
     g_os_mode = 0;
     g_gop_mode = 0;
     g_max_tier = 0;
     g_codec_mode = 0;
+    g_nr_mode = 0;
     g_active_virt_val = 0u;
+    if (a7r3_video_mod_dcv_is_ready())
+        a7r3_video_mod_set_dcv_mode(0);
     if (a7r3_video_mod_is_ready())
         a7r3_video_mod_set_enabled(0);
+    else if (a7r3_video_mod_nr_is_ready())
+        push_kernel_config();
 }
 
 void a7r3_video_mod_on_menu_root(void *menu_root)

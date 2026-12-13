@@ -17,6 +17,8 @@
 #define VID_DM_PAL_VA   0x639284acu
 #define VID_DM_NTSC_VA  0x63928580u
 #define VID_DM_24P_VA   0x63d2b88au
+#define VID_NRMOV_VA    0x63996930u
+#define VID_NRSTL_VA    0x6398f754u
 #define A7R3_LEXP_S2_OFF_VA     0x638d1b94u
 #define A7R3_LEXP_S2_OFF_ORIG   0xb9bcu
 #define A7R3_LEXP_S2_OFF_PATCH  0xe017u
@@ -81,6 +83,8 @@ extern uint32_t video_dm_ntsc_entry(uint32_t is_apsc, uint32_t r1, uint32_t r2,
                                     uint32_t movie_size, uint32_t arg4, uint32_t arg5);
 extern uint32_t video_dm_24p_entry(uint32_t is_apsc, uint32_t r1, uint32_t r2,
                                    uint32_t movie_size, uint32_t arg4);
+extern void video_nrmov_entry(uint8_t *out6, const uint8_t *param);
+extern void video_nrstl_entry(uint8_t *out8, uint8_t *out4, const uint8_t *param);
 
 extern volatile uint32_t a7r3_vid_enc_hits;
 extern volatile uint32_t a7r3_vid_enc_applied;
@@ -99,6 +103,10 @@ extern volatile uint32_t a7r3_vid_last_dm_kind;
 extern volatile uint32_t a7r3_vid_last_dm_msize;
 extern volatile uint32_t a7r3_vid_last_dm_orig;
 extern volatile uint32_t a7r3_vid_last_dm_new;
+extern volatile uint32_t a7r3_vid_nrmov_hits;
+extern volatile uint32_t a7r3_vid_nrmov_applied;
+extern volatile uint32_t a7r3_vid_nrstl_hits;
+extern volatile uint32_t a7r3_vid_nrstl_applied;
 extern void a7r3_staple_feat_entry(void);
 extern volatile uint32_t a7r3_staple_human_hits;
 extern volatile uint32_t a7r3_staple_animal_hits;
@@ -116,11 +124,14 @@ static unsigned char backup_read_patch[12];
 
 volatile A7r3VideoConfig a7r3_video_cfg;
 static volatile int video_hooks_state = -1;
+static volatile int vid_nr_hooks_state = -1;
 static unsigned char vid_enc_patch[12];
 static unsigned char vid_cfg_patch[12];
 static unsigned char vid_dm_pal_patch[12];
 static unsigned char vid_dm_ntsc_patch[12];
 static unsigned char vid_dm_24p_patch[12];
+static unsigned char vid_nrmov_patch[12];
+static unsigned char vid_nrstl_patch[12];
 static unsigned char staple_feat_patch[A7R3_STAPLE_FEAT_LEN];
 static volatile int staple_state = -1;
 static int longexp_state = -1;
@@ -139,6 +150,12 @@ static const unsigned char vid_dm_ntsc_orig[12] = {
 };
 static const unsigned char vid_dm_24p_orig[12] = {
     0x38, 0xb5, 0x14, 0x46, 0x04, 0x9d, 0x18, 0xbb, 0x04, 0x2b, 0x27, 0xd1
+};
+static const unsigned char vid_nrmov_orig[12] = {
+    0xca, 0x6d, 0xf8, 0xb5, 0x07, 0x2a, 0x58, 0x4b, 0x04, 0x46, 0x7b, 0x44
+};
+static const unsigned char vid_nrstl_orig[12] = {
+    0x2d, 0xe9, 0xf0, 0x41, 0x0e, 0x46, 0x51, 0x6c, 0x14, 0x46, 0x79, 0x4b
 };
 
 static void invalidate_instructions(void *arg);
@@ -601,6 +618,85 @@ static int video_set_hooked(int want_hook)
     return 0;
 }
 
+static void flush_vid_nr_caches(void)
+{
+    flush_line(VID_NRMOV_VA);
+    flush_line(VID_NRMOV_VA + 11u);
+    flush_line(VID_NRSTL_VA);
+    flush_line(VID_NRSTL_VA + 11u);
+    __asm__ volatile(".inst 0xf57ff04f" ::: "memory");
+    __asm__ volatile("mcr p15, 0, %0, c7, c1, 0" :: "r"(0) : "memory");
+    __asm__ volatile(".inst 0xf57ff04f\n\t.inst 0xf57ff06f" ::: "memory");
+}
+
+static int vid_nr_probe_live(void)
+{
+    static const uintptr_t addrs[2] = { VID_NRMOV_VA, VID_NRSTL_VA };
+    const unsigned char *const origs[2] = { vid_nrmov_orig, vid_nrstl_orig };
+    const unsigned char *const patches[2] = { vid_nrmov_patch, vid_nrstl_patch };
+    int seen_orig = 0, seen_patch = 0;
+    unsigned int i;
+
+    for (i = 0u; i < 2u; i++) {
+        const unsigned char *live = (const unsigned char *)addrs[i];
+        if (bytes_equal(live, origs[i], 12u))
+            seen_orig++;
+        else if (bytes_equal(live, patches[i], 12u))
+            seen_patch++;
+        else
+            return -1;
+    }
+    if (seen_patch == 2)
+        return 1;
+    if (seen_orig == 2)
+        return 0;
+    return -1;
+}
+
+static int do_vid_nr_toggle(void *arg)
+{
+    int want_hook = *(const int *)arg;
+    static const uintptr_t addrs[2] = { VID_NRMOV_VA, VID_NRSTL_VA };
+    const unsigned char *const origs[2] = { vid_nrmov_orig, vid_nrstl_orig };
+    const unsigned char *const patches[2] = { vid_nrmov_patch, vid_nrstl_patch };
+    int cur = vid_nr_probe_live();
+    unsigned int i, j;
+
+    if (cur < 0)
+        return -22;
+    if (cur == want_hook)
+        return 0;
+
+    for (i = 0u; i < 2u; i++) {
+        volatile unsigned char *dst = (volatile unsigned char *)addrs[i];
+        const unsigned char *src = want_hook ? patches[i] : origs[i];
+        for (j = 0u; j < 12u; j++)
+            dst[j] = src[j];
+        if (!bytes_equal((const unsigned char *)addrs[i], src, 12u)) {
+            do {
+                volatile unsigned char *rdst = (volatile unsigned char *)addrs[i];
+                const unsigned char *rsrc = want_hook ? origs[i] : patches[i];
+                for (j = 0u; j < 12u; j++)
+                    rdst[j] = rsrc[j];
+            } while (i-- != 0u);
+            flush_vid_nr_caches();
+            return -5;
+        }
+    }
+    flush_vid_nr_caches();
+    return 0;
+}
+
+static int vid_nr_set_hooked(int want_hook)
+{
+    int ret = stop_machine(do_vid_nr_toggle, &want_hook, 0);
+    if (ret != 0)
+        return ret;
+    on_each_cpu(invalidate_instructions, 0, 1);
+    vid_nr_hooks_state = want_hook;
+    return 0;
+}
+
 static long video_control(const void *buf, unsigned long count)
 {
     A7r3VideoConfig rx;
@@ -610,21 +706,29 @@ static long video_control(const void *buf, unsigned long count)
         video_hooks_state = s;
         return (s >= 0) ? (long)s : -22L;
     }
+    if (!buf && count == A7R3_VID_CMD_NR_QUERY) {
+        int s = vid_nr_probe_live();
+        vid_nr_hooks_state = s;
+        return (s >= 0) ? (long)s : -22L;
+    }
     if (!buf && count == A7R3_VID_CMD_HEVC_STATE)
         return (long)a7r3_hevc_active;
     if (!fn_capable(21)) /* CAP_SYS_ADMIN */
         return -1L;
     if (!buf && count == A7R3_VID_CMD_UNHOOK) {
+        int ret = 0, ret_nr = 0;
         a7r3_hevc_active = 0u;
-        int ret;
         a7r3_video_cfg.flags = 0u;
         a7r3_video_cfg.bitrate_mbps = 0u;
         a7r3_video_cfg.oversample = 0u;
         a7r3_video_cfg.gop_mode = 0u;
         data_barrier();
-        ret = video_set_hooked(0);
-        printk("a7r3_fl4: video_unhook=%d\n", ret);
-        return (long)ret;
+        if (video_probe_live() == 1)
+            ret = video_set_hooked(0);
+        if (vid_nr_probe_live() == 1)
+            ret_nr = vid_nr_set_hooked(0);
+        printk("a7r3_fl4: video_unhook=%d nr_unhook=%d\n", ret, ret_nr);
+        return (ret != 0) ? (long)ret : (long)ret_nr;
     }
     if (!buf || count != sizeof(rx))
         return -22L;
@@ -642,6 +746,14 @@ static long video_control(const void *buf, unsigned long count)
         }
         printk("a7r3_fl4: video_hooked=1\n");
     }
+    if ((rx.flags & A7R3_VID_FLAG_NR_MASK) != 0u && vid_nr_probe_live() == 0) {
+        int ret_nr = vid_nr_set_hooked(1);
+        if (ret_nr != 0) {
+            printk("a7r3_fl4: vid_nr_hook_err=%d\n", ret_nr);
+            return (long)ret_nr;
+        }
+        printk("a7r3_fl4: vid_nr_hooked=1\n");
+    }
 
     a7r3_video_cfg.magic = rx.magic;
     a7r3_video_cfg.bitrate_mbps = rx.bitrate_mbps;
@@ -657,6 +769,12 @@ static long video_control(const void *buf, unsigned long count)
         if (ret != 0)
             return (long)ret;
         printk("a7r3_fl4: video_hooked=0\n");
+    }
+    if ((rx.flags & A7R3_VID_FLAG_NR_MASK) == 0u && vid_nr_probe_live() == 1) {
+        int ret_nr = vid_nr_set_hooked(0);
+        if (ret_nr != 0)
+            return (long)ret_nr;
+        printk("a7r3_fl4: vid_nr_hooked=0\n");
     }
     return 0L;
 }
@@ -799,7 +917,7 @@ static long control(unsigned int fd, const void *buf, unsigned long count)
         uint32_t cur = generation & 1u;
         uint32_t fmt_asp = *(const volatile uint32_t *)(uintptr_t)A7R3_STILL_FMT_ASPECT_VA;
         uint32_t fmt_dim = *(const volatile uint32_t *)(uintptr_t)A7R3_STILL_FMT_DIM_VA;
-        printk("a7r3_fl4: abi=2 gen=%u sel=%u mask=%x fl=%x hooks=%u,%u,%u,%u pp=%u prof=%u act=%u gappl=%u,%u grel=%u,%u gbyp=%u,%u mm=%u,%u bulb14=%d a43=%d a43_bk=%u fmt_asp=%u fmt_dim=%ux%u vid=%d fl=%x mbps=%u os=%u gop=%u enc=%u/%u dm=%u/%u st=%d st_h=%u st_a=%u\n",
+        printk("a7r3_fl4: abi=2 gen=%u sel=%u mask=%x fl=%x hooks=%u,%u,%u,%u pp=%u prof=%u act=%u gappl=%u,%u grel=%u,%u gbyp=%u,%u mm=%u,%u bulb14=%d a43=%d a43_bk=%u fmt_asp=%u fmt_dim=%ux%u vid=%d nr=%d fl=%x mbps=%u os=%u gop=%u enc=%u/%u dm=%u/%u nrmov=%u/%u nrstl=%u/%u st=%d st_h=%u st_a=%u\n",
                generation, snapshots[cur].sel, snapshots[cur].mask, snapshots[cur].flags,
                a7r3_last_sampled[A7R3_HOOK_COORD],
                a7r3_last_sampled[A7R3_HOOK_PHOTO_GAMMA],
@@ -813,10 +931,12 @@ static long control(unsigned int fd, const void *buf, unsigned long count)
                a7r3_mat_mul_hits, a7r3_mat_restore_hits,
                bulb14_state, aspect43_state, a7r3_aspect43_bk_hits,
                fmt_asp, fmt_dim & 0xffffu, (fmt_dim >> 16) & 0xffffu,
-               video_hooks_state, a7r3_video_cfg.flags, a7r3_video_cfg.bitrate_mbps,
+               video_hooks_state, vid_nr_hooks_state, a7r3_video_cfg.flags, a7r3_video_cfg.bitrate_mbps,
                a7r3_video_cfg.oversample, a7r3_video_cfg.gop_mode,
                a7r3_vid_enc_applied, a7r3_vid_enc_hits,
                a7r3_vid_dm_applied, a7r3_vid_dm_hits,
+               a7r3_vid_nrmov_applied, a7r3_vid_nrmov_hits,
+               a7r3_vid_nrstl_applied, a7r3_vid_nrstl_hits,
                staple_state, a7r3_staple_human_hits, a7r3_staple_animal_hits);
         if (a7r3_vid_enc_hits || a7r3_vid_dm_hits) {
             printk("a7r3_fl4: vid_obs stype=%u %ux%u nal=%08x->%08x lvl=%u->%u gop=%u->%u dm_k=%u ms=%u dm=%02x->%02x\n",
@@ -967,6 +1087,8 @@ static void build_all_patches(void)
     build_movwt_jump(vid_dm_pal_patch, (uint32_t)(uintptr_t)&video_dm_pal_entry, 0);
     build_movwt_jump(vid_dm_ntsc_patch, (uint32_t)(uintptr_t)&video_dm_ntsc_entry, 0);
     build_movwt_jump(vid_dm_24p_patch, (uint32_t)(uintptr_t)&video_dm_24p_entry, 0);
+    build_movwt_jump(vid_nrmov_patch, (uint32_t)(uintptr_t)&video_nrmov_entry, 0);
+    build_movwt_jump(vid_nrstl_patch, (uint32_t)(uintptr_t)&video_nrstl_entry, 0);
     a7r3_staple_build_feat_patch(staple_feat_patch, (uint32_t)(uintptr_t)&a7r3_staple_feat_entry);
     pgamma_patch[12] = 0x00;
     pgamma_patch[13] = 0xbf;
@@ -1092,9 +1214,10 @@ int init_module(void)
     bulb14_state = bulb14_probe_live();
     aspect43_state = aspect43_probe_live();
     video_hooks_state = video_probe_live();
+    vid_nr_hooks_state = vid_nr_probe_live();
     staple_state = a7r3_staple_probe_live(staple_feat_patch);
     longexp_state = longexp_probe_live();
-    printk("a7r3_fl4: installed 4-pipeline hooks (orig_write=%08x, bulb14=%d, a43=%d, vid=%d, st=%d, lexp=%d)\n",
-           orig_write, bulb14_state, aspect43_state, video_hooks_state, staple_state, longexp_state);
+    printk("a7r3_fl4: installed 4-pipeline hooks (orig_write=%08x, bulb14=%d, a43=%d, vid=%d, nr=%d, st=%d, lexp=%d)\n",
+           orig_write, bulb14_state, aspect43_state, video_hooks_state, vid_nr_hooks_state, staple_state, longexp_state);
     return 0;
 }

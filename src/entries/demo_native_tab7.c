@@ -20,6 +20,8 @@
 #include "a7r3_display_cal.h"
 #include "a7r3_long_exp.h"
 #include "a7r3_perf_fix.h"
+#include "a7r3_rear_lcd60.h"
+#include "a7r3_ev_dial.h"
 #include "a7r3_config.h"
 #include "a7r3_native_tab7.h"
 
@@ -77,8 +79,10 @@ static void *native_tab7_worker(void *arg)
     a7r3_video_mod_install();
     a7r3_display_cal_install();
     a7r3_perf_fix_install();
+    a7r3_rear_lcd60_install();
     a7r3_lut_view_install();
     a7r3_long_exp_install();
+    a7r3_ev_dial_install();
 
     if (a7r3_native_tab7_install() != 0) {
         a7r3_log_str("SDK_TAB7_INSTALL_ERR\n");
@@ -113,8 +117,11 @@ static void *native_tab7_worker(void *arg)
                 a7r3_lut_select(0);
 
                 a7r3_native_tab7_remove();
+                a7r3_ev_dial_remove();
                 a7r3_long_exp_remove();
                 a7r3_lut_view_remove();
+                a7r3_rear_lcd60_set_enabled(0, 0);
+                a7r3_rear_lcd60_remove();
                 a7r3_perf_fix_set_enabled(0);
                 a7r3_perf_fix_remove();
                 a7r3_display_cal_set_preset(0);
@@ -166,6 +173,7 @@ static void *native_tab7_worker(void *arg)
         a7r3_lut_view_tick();
         a7r3_display_cal_view_tick();
         a7r3_long_exp_tick();
+        a7r3_ev_dial_tick();
 
         if (a7r3_menu_touch_take_stats(&mt_taps, &mt_acts)) {
             a7r3_log_hex("SDK_MTOUCH_TAPS=", (unsigned long)mt_taps);

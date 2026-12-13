@@ -49,6 +49,10 @@ volatile uint32_t a7r3_vid_last_dm_kind;
 volatile uint32_t a7r3_vid_last_dm_msize;
 volatile uint32_t a7r3_vid_last_dm_orig;
 volatile uint32_t a7r3_vid_last_dm_new;
+volatile uint32_t a7r3_vid_nrmov_hits;
+volatile uint32_t a7r3_vid_nrmov_applied;
+volatile uint32_t a7r3_vid_nrstl_hits;
+volatile uint32_t a7r3_vid_nrstl_applied;
 volatile uint32_t a7r3_staple_human_hits;
 volatile uint32_t a7r3_staple_animal_hits;
 
@@ -879,6 +883,75 @@ uint32_t video_dm_24p_entry(uint32_t is_apsc, uint32_t r1, uint32_t r2,
     }
     a7r3_vid_last_dm_new = new_dm;
     return new_dm;
+}
+
+/* ---- Hook 12: Movie NR Block 1 NR::CalcOnOff (0x63996930) ---- */
+__attribute__((naked, noinline))
+static void video_nrmov_orig_trampoline(uint8_t *out6, const uint8_t *param)
+{
+    __asm__ volatile(
+        "ldr  r2, [r1, #0x5c]\n"
+        "push {r3, r4, r5, r6, r7, lr}\n"
+        "ldr  r3, =0x647274f8\n"
+        "mov  r4, r0\n"
+        "cmp  r2, #7\n"
+        "ldr  r12, =0x6399693d\n" /* 0x6399693c | 1: bhi.w 0x63996a7e */
+        "bx   r12\n"
+        ".ltorg\n"
+    );
+}
+
+void video_nrmov_entry(uint8_t *out6, const uint8_t *param)
+{
+    video_nrmov_orig_trampoline(out6, param);
+    a7r3_vid_nrmov_hits++;
+
+    if ((a7r3_video_cfg.flags & A7R3_VID_FLAG_NR_MOV) && out6 && param) {
+        uint32_t api_idx = *(const volatile uint32_t *)(uintptr_t)(param + 0x5cu);
+        if (api_idx <= 7u && (((1u << api_idx) & 0x94u) != 0u)) {
+            unsigned int i;
+            for (i = 0u; i < 6u; i++)
+                out6[i] = 0u;
+            a7r3_vid_nrmov_applied++;
+        }
+    }
+}
+
+/* ---- Hook 13: Movie NR Block 2 CAMNRSTL::CalcOnOff (0x6398f754) ---- */
+__attribute__((naked, noinline))
+static void video_nrstl_orig_trampoline(uint8_t *out8, uint8_t *out4, const uint8_t *param)
+{
+    __asm__ volatile(
+        "push {r4, r5, r6, r7, r8, lr}\n"
+        "mov  r6, r1\n"
+        "ldr  r1, [r2, #0x44]\n"
+        "mov  r4, r2\n"
+        "ldr  r3, =0x647274f8\n"
+        "mov  r5, r0\n"
+        "sub  r2, r1, #1\n"
+        "ldr  r12, =0x6398f767\n" /* 0x6398f766 | 1: cmp r2, #6; bhi.w; tbb */
+        "bx   r12\n"
+        ".ltorg\n"
+    );
+}
+
+void video_nrstl_entry(uint8_t *out8, uint8_t *out4, const uint8_t *param)
+{
+    video_nrstl_orig_trampoline(out8, out4, param);
+    a7r3_vid_nrstl_hits++;
+
+    if ((a7r3_video_cfg.flags & A7R3_VID_FLAG_NR_STL) && out8 && out4 && param) {
+        uint32_t api_idx = *(const volatile uint32_t *)(uintptr_t)(param + 0x44u);
+        /* Strictly only Movie ApiIdx == 2; leave Still Photo ApiIdx == 1 untouched. */
+        if (api_idx == 2u) {
+            unsigned int i;
+            for (i = 0u; i < 8u; i++)
+                out8[i] = 0u;
+            for (i = 0u; i < 4u; i++)
+                out4[i] = 0u;
+            a7r3_vid_nrstl_applied++;
+        }
+    }
 }
 
 /* ---- Hook 11: STAPLE Feature Binding (Human Face vs Animal) at 0x63b03bd0 ---- */

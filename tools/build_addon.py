@@ -52,6 +52,8 @@ MODULE_SRCS = [
     MODULES_DIR / "a7r3_display_cal.c",
     MODULES_DIR / "a7r3_long_exp.c",
     MODULES_DIR / "a7r3_perf_fix.c",
+    MODULES_DIR / "a7r3_rear_lcd60.c",
+    MODULES_DIR / "a7r3_ev_dial.c",
     MODULES_DIR / "a7r3_config.c",
     MODULES_DIR / "a7r3_native_tab7.c",
 ]

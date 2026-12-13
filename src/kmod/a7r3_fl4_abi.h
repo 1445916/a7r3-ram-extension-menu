@@ -79,10 +79,14 @@
 #define A7R3_VID_CMD_SET        1u
 #define A7R3_VID_CMD_UNHOOK     2u
 #define A7R3_VID_CMD_HEVC_STATE 3u /* query: 1 if last encoder config was converted to HEVC */
+#define A7R3_VID_CMD_NR_QUERY   4u /* query: 0=clean unhooked, 1=NR hooked, <0=mismatch */
 
 #define A7R3_VID_MAGIC          0x56494431u /* 'VID1' */
 #define A7R3_VID_FLAG_ENABLED   (1u << 0)
 #define A7R3_VID_FLAG_HEVC      (1u << 1) /* 4K H.264 -> H.265 (needs ENABLED hooks) */
+#define A7R3_VID_FLAG_NR_MOV    (1u << 2) /* disable CAMNRMOV (Block 1) in movie ApiIdx {2,4,7} */
+#define A7R3_VID_FLAG_NR_STL    (1u << 3) /* also disable CAMNRSTL (Block 2) in movie ApiIdx==2 */
+#define A7R3_VID_FLAG_NR_MASK   (A7R3_VID_FLAG_NR_MOV | A7R3_VID_FLAG_NR_STL)
 
 #define A7R3_VID_OS_OFF         0u
 #define A7R3_VID_OS_AUTO        1u /* FF->4K, S35->5K */

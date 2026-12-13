@@ -10,11 +10,21 @@
 #define A7R3_SYS_OPEN          5
 #define A7R3_SYS_CLOSE         6
 #define A7R3_SYS_UNLINK        10
+#define A7R3_SYS_MOUNT         21
+#define A7R3_SYS_MKDIR         39
+#define A7R3_SYS_UMOUNT2       52
 #define A7R3_SYS_MMAP2         192
+#define A7R3_SYS_STAT64        195
+#define A7R3_SYS_LSTAT64       196
+#define A7R3_SYS_FSTAT64       197
 #define A7R3_SYS_MUNMAP        91
 #define A7R3_SYS_NANOSLEEP     162
 #define A7R3_SYS_CLOCK_GETTIME 263
 #define A7R3_SYS_FUTEX         240
+
+#define A7R3_MS_BIND           4096L
+#define A7R3_MNT_DETACH        2L
+#define A7R3_O_NOFOLLOW        0100000
 
 #define A7R3_FUTEX_WAIT_PRIV   128
 #define A7R3_FUTEX_WAKE_PRIV   129

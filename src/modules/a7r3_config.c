@@ -3,6 +3,7 @@
 #include "a7r3_bulb14.h"
 #include "a7r3_display_cal.h"
 #include "a7r3_dual_hud.h"
+#include "a7r3_ev_dial.h"
 #include "a7r3_fb.h"
 #include "a7r3_focus_bracket.h"
 #include "a7r3_frame_mask.h"
@@ -14,6 +15,7 @@
 #include "a7r3_pb_focus.h"
 #include "a7r3_pb_wave.h"
 #include "a7r3_perf_fix.h"
+#include "a7r3_rear_lcd60.h"
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_staple_track.h"
 #include "a7r3_sys.h"
@@ -323,6 +325,8 @@ static void cfg_lut_shortcut_set(int v)
 {
     if (v != 0 && a7r3_display_cal_get_shortcut() == v)
         a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+    if (v != 0 && a7r3_ev_dial_get_hold_key() == v)
+        a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
     a7r3_lut_view_set_shortcut(v);
 }
 
@@ -330,7 +334,25 @@ static void cfg_dcal_shortcut_set(int v)
 {
     if (v != 0 && a7r3_lut_view_get_shortcut() == v)
         a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
+    if (v != 0 && a7r3_ev_dial_get_hold_key() == v)
+        a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
     a7r3_display_cal_set_shortcut(v);
+}
+
+static void cfg_ev_hold_key_set(int v)
+{
+    if (v >= 1 && v <= 6) {
+        if (a7r3_lut_view_get_shortcut() == v)
+            a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
+        if (a7r3_display_cal_get_shortcut() == v)
+            a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+    }
+    a7r3_ev_dial_set_hold_key(v);
+}
+
+static void cfg_rear_lcd60_set(int v)
+{
+    a7r3_rear_lcd60_set_enabled(v, 0);
 }
 
 #define DECL_DCAL_PARAM_WRAPPERS(NAME, PARAM_ID) \
@@ -360,6 +382,7 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
 
     /* Page 1: UI / overlays / input */
     CFG_INT("ev_shield",        0, 1,  NULL,                          a7r3_input_get_ev_dial_shield,     a7r3_input_set_ev_dial_shield),
+    CFG_INT("ev_hold_key",      0, A7R3_EV_HOLD_COUNT - 1, a7r3_ev_dial_is_ready, a7r3_ev_dial_get_hold_key, cfg_ev_hold_key_set),
     CFG_INT("dual_hud",         0, 1,  a7r3_dual_hud_has_payload,     a7r3_dual_hud_get_enabled,         a7r3_dual_hud_set_enabled),
     CFG_INT("pb_focus",         0, 2,  NULL,                          a7r3_pb_focus_get_mode,            a7r3_pb_focus_set_mode),
     CFG_INT("pb_wave",          0, 2,  NULL,                          a7r3_pb_wave_get_mode,             a7r3_pb_wave_set_mode),
@@ -413,12 +436,15 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("vid.tier",         0, 1,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_max_tier,       a7r3_video_mod_set_max_tier),
     CFG_INT("vid.codec",        0, 1,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_codec,          a7r3_video_mod_set_codec),
     CFG_INT("vid.enable",       0, 1,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_enabled,        a7r3_video_mod_set_enabled),
+    CFG_INT("vid.nr",           0, 2,  a7r3_video_mod_nr_is_ready,    a7r3_video_mod_get_nr_mode,        a7r3_video_mod_set_nr_mode),
+    CFG_INT("vid.dcv",          0, 1,  a7r3_video_mod_dcv_is_ready,   a7r3_video_mod_get_dcv_mode,       a7r3_video_mod_set_dcv_mode),
 
     /* Kernel & firmware switches */
     CFG_INT("bulb14",           0, 1,  a7r3_bulb14_is_ready,          a7r3_bulb14_get_enabled,           a7r3_bulb14_set_enabled),
     CFG_INT("aspect43",         0, 1,  a7r3_aspect43_is_ready,        a7r3_aspect43_get_enabled,         a7r3_aspect43_set_enabled),
     CFG_INT("wifi5g",           0, 5,  a7r3_wifi5g_is_ready,          a7r3_wifi5g_get_mode,              a7r3_wifi5g_set_mode),
     CFG_INT("staple",           0, 1,  a7r3_staple_track_is_ready,    a7r3_staple_track_get_enabled,     a7r3_staple_track_set_enabled),
+    CFG_INT("rear_lcd60",       0, 1,  a7r3_rear_lcd60_is_ready,      a7r3_rear_lcd60_get_enabled,       cfg_rear_lcd60_set),
     CFG_INT("long_exp.preset",  0, A7R3_LEXP_PRESET_COUNT - 1, a7r3_long_exp_is_ready, a7r3_long_exp_get_preset, a7r3_long_exp_set_preset),
 };
 
