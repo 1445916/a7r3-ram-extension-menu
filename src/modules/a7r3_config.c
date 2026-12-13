@@ -436,6 +436,7 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("vid.gop",          0, 2,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_gop_mode,       a7r3_video_mod_set_gop_mode),
     CFG_INT("vid.tier",         0, 1,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_max_tier,       a7r3_video_mod_set_max_tier),
     CFG_INT("vid.codec",        0, 1,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_codec,          a7r3_video_mod_set_codec),
+    CFG_INT("vid.chroma",       0, 2,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_chroma,         a7r3_video_mod_set_chroma),
     CFG_INT("vid.enable",       0, 1,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_enabled,        a7r3_video_mod_set_enabled),
     CFG_INT("vid.nr",           0, 2,  a7r3_video_mod_nr_is_ready,    a7r3_video_mod_get_nr_mode,        a7r3_video_mod_set_nr_mode),
     CFG_INT("vid.dcv",          0, 1,  a7r3_video_mod_dcv_is_ready,   a7r3_video_mod_get_dcv_mode,       a7r3_video_mod_set_dcv_mode),

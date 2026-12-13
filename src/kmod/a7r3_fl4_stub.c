@@ -43,6 +43,7 @@ volatile uint32_t a7r3_vid_last_orig_lvl;
 volatile uint32_t a7r3_vid_last_new_lvl;
 volatile uint32_t a7r3_vid_last_orig_gop;
 volatile uint32_t a7r3_vid_last_new_gop;
+volatile uint32_t a7r3_vid_last_prof;
 volatile uint32_t a7r3_vid_dm_hits;
 volatile uint32_t a7r3_vid_dm_applied;
 volatile uint32_t a7r3_vid_last_dm_kind;
@@ -613,11 +614,18 @@ int video_enc_param_entry(uint8_t *enc_obj, uint8_t *start_param)
 {
     int ret = video_enc_orig_trampoline(enc_obj, start_param);
     uint32_t flags, mbps, gop_mode, stype;
+    uint8_t orig_prof, new_prof, new_chroma, new_bd, ebc_ld, ebc_cd;
 
     if (!ret || !enc_obj || !start_param)
         return ret;
 
     stype = *(const volatile uint32_t *)(uintptr_t)(enc_obj + 0x6f8u);
+    orig_prof = *(const volatile uint8_t *)(uintptr_t)(start_param + 0x9fu);
+    new_prof = orig_prof;
+    new_chroma = *(const volatile uint8_t *)(uintptr_t)(start_param + 0xa1u);
+    new_bd = *(const volatile uint8_t *)(uintptr_t)(start_param + 0xa2u);
+    ebc_ld = *(const volatile uint8_t *)(uintptr_t)(start_param + 0xa3u);
+    ebc_cd = *(const volatile uint8_t *)(uintptr_t)(start_param + 0xa4u);
     a7r3_vid_enc_hits++;
     a7r3_vid_last_stype = stype;
     a7r3_vid_last_w = *(const volatile uint16_t *)(uintptr_t)(enc_obj + 0x6ecu);
@@ -628,6 +636,12 @@ int video_enc_param_entry(uint8_t *enc_obj, uint8_t *start_param)
     a7r3_vid_last_new_nal = a7r3_vid_last_orig_nal;
     a7r3_vid_last_new_lvl = a7r3_vid_last_orig_lvl;
     a7r3_vid_last_new_gop = a7r3_vid_last_orig_gop;
+    a7r3_vid_last_prof = ((uint32_t)(ebc_ld & 0xfu) << 28) |
+                         ((uint32_t)(ebc_cd & 0xfu) << 24) |
+                         ((uint32_t)orig_prof << 16) |
+                         ((uint32_t)new_prof << 8) |
+                         ((uint32_t)(new_chroma & 0xfu) << 4) |
+                         (uint32_t)(new_bd & 0xfu);
 
     flags = a7r3_video_cfg.flags;
     mbps = a7r3_video_cfg.bitrate_mbps;
@@ -690,6 +704,29 @@ int video_enc_param_entry(uint8_t *enc_obj, uint8_t *start_param)
                 a7r3_vid_last_new_gop = new_n;
                 modified = 1;
             }
+        }
+
+        if ((flags & A7R3_VID_FLAG_CHROMA422) &&
+            a7r3_vid_last_w <= 1920u && a7r3_vid_last_h <= 1080u) {
+            new_prof = 0x7au; /* H.264 High 4:2:2 Profile (122) */
+            new_chroma = 2u;  /* chroma_format_idc = 2 (4:2:2) */
+            new_bd = (flags & A7R3_VID_FLAG_BIT10) ? 1u : 0u; /* 0=8-bit, 1=10-bit */
+            *(volatile uint8_t *)(uintptr_t)(start_param + 0x9fu) = new_prof;
+            *(volatile uint8_t *)(uintptr_t)(start_param + 0xa1u) = new_chroma;
+            *(volatile uint8_t *)(uintptr_t)(start_param + 0xa2u) = new_bd;
+            if (new_bd != 0u) {
+                ebc_ld = 4u; /* 10-bit 4:2:2 EbcModeLD (matches av-cam.bin 0x7a presets) */
+                ebc_cd = 4u; /* 10-bit 4:2:2 EbcModeCD (matches av-cam.bin 0x7a presets) */
+                *(volatile uint8_t *)(uintptr_t)(start_param + 0xa3u) = ebc_ld;
+                *(volatile uint8_t *)(uintptr_t)(start_param + 0xa4u) = ebc_cd;
+            }
+            a7r3_vid_last_prof = ((uint32_t)(ebc_ld & 0xfu) << 28) |
+                                 ((uint32_t)(ebc_cd & 0xfu) << 24) |
+                                 ((uint32_t)orig_prof << 16) |
+                                 ((uint32_t)new_prof << 8) |
+                                 ((uint32_t)(new_chroma & 0xfu) << 4) |
+                                 (uint32_t)(new_bd & 0xfu);
+            modified = 1;
         }
 
         if (modified)

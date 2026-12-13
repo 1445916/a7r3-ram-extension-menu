@@ -115,6 +115,7 @@ static int g_max_tier;    /* 0=200M, 1=250M */
 static int g_codec_mode;  /* 0=H.264 stock, 1=H.265 */
 static int g_nr_mode;     /* 0=stock, 1=CAMNRMOV off, 2=CAMNRMOV+CAMNRSTL off */
 static int g_dcv_mode;    /* 0=stock, 1=DCV Soft 50% */
+static int g_chroma_mode; /* 0=stock 4:2:0 8-bit, 1=4:2:2 8-bit, 2=4:2:2 10-bit(pseudo) */
 static unsigned g_active_virt_val;
 
 /* DCV Soft 50%: verified A7R3 v3.10 /usr/sabin movie deconvolution tables */
@@ -438,6 +439,10 @@ static void push_kernel_config(void)
         cfg.flags |= A7R3_VID_FLAG_NR_MOV;
     if (g_nr_ready && g_nr_mode >= 2)
         cfg.flags |= A7R3_VID_FLAG_NR_STL;
+    if (g_vid_ready && g_vid_enabled && g_chroma_mode >= 1)
+        cfg.flags |= A7R3_VID_FLAG_CHROMA422;
+    if (g_vid_ready && g_vid_enabled && g_chroma_mode >= 2)
+        cfg.flags |= A7R3_VID_FLAG_BIT10;
     cfg.bitrate_mbps = (g_vid_ready && g_vid_enabled && p) ? effective_mbps(p) : 0u;
     cfg.oversample = (g_vid_ready && g_vid_enabled && p) ? effective_oversample(p) : A7R3_VID_OS_OFF;
     cfg.gop_mode = (g_vid_ready && g_vid_enabled) ? (uint8_t)g_gop_mode : (uint8_t)A7R3_VID_GOP_STOCK;
@@ -662,6 +667,7 @@ int a7r3_video_mod_install(void)
         g_gop_mode = 0;
         g_max_tier = 0;
         g_codec_mode = 0;
+        g_chroma_mode = 0;
         g_active_virt_val = 0u;
     } else {
         g_vid_ready = 0;
@@ -683,6 +689,7 @@ void a7r3_video_mod_remove(void)
 
     g_vid_enabled = 0;
     g_nr_mode = 0;
+    g_chroma_mode = 0;
     g_active_virt_val = 0u;
     if (g_dcv_ready && g_dcv_mode)
         (void)dcv_apply(0);
@@ -837,6 +844,25 @@ void a7r3_video_mod_set_dcv_mode(int mode)
     a7r3_log_hex("SDK_VID_DCV=", ((unsigned long)want << 8) | (unsigned long)mask);
 }
 
+int a7r3_video_mod_get_chroma(void)
+{
+    return g_chroma_mode;
+}
+
+void a7r3_video_mod_set_chroma(int mode)
+{
+    if (mode < 0 || mode >= (int)A7R3_VID_CHROMA_OPT_COUNT)
+        mode = 0;
+    if (!a7r3_video_mod_is_ready()) {
+        g_chroma_mode = 0;
+        return;
+    }
+    g_chroma_mode = mode;
+    if (g_vid_enabled)
+        push_kernel_config();
+    a7r3_log_hex("SDK_VID_CHROMA=", (unsigned long)g_chroma_mode);
+}
+
 void a7r3_video_mod_reset(void)
 {
     g_os_mode = 0;
@@ -844,6 +870,7 @@ void a7r3_video_mod_reset(void)
     g_max_tier = 0;
     g_codec_mode = 0;
     g_nr_mode = 0;
+    g_chroma_mode = 0;
     g_active_virt_val = 0u;
     if (a7r3_video_mod_dcv_is_ready())
         a7r3_video_mod_set_dcv_mode(0);

@@ -139,7 +139,8 @@
 #define PROC_ID_EXT_EV_SUBMENU       0x7f47
 #define PROC_ID_EXT_EV_HOLD_KEY      0x7f48
 #define PROC_ID_EXT_REC_FRAME        0x7f49
-#define PROC_ID_EXT_MAX              0x7f49
+#define PROC_ID_EXT_VID_CHROMA       0x7f4a
+#define PROC_ID_EXT_MAX              0x7f4a
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -334,6 +335,9 @@
 #define STR_SYN_EV_HOLD_BASE      0x7f0104b0u /* 9 items: 关闭/Fn/MENU/C1~C4/AEL/录像键 */
 #define STR_SYN_REC_FRAME_T       0x7f0104c0u
 #define STR_SYN_REC_FRAME_G       0x7f0104c1u
+#define STR_SYN_VID_CHROMA_T      0x7f0104c2u
+#define STR_SYN_VID_CHROMA_G      0x7f0104c3u
+#define STR_SYN_VID_CHROMA_BASE   0x7f0104c4u /* 3 items */
 
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
 struct cmn_setting_prop_rec {
@@ -566,6 +570,7 @@ DECL_TOGGLE_ITEM(g_vid_codec,   STR_SYN_VID_CODEC_T,STR_SYN_VID_CODEC_G,PROC_ID_
 DECL_TOGGLE_ITEM(g_vid_nr,      STR_SYN_VID_NR_T,   STR_SYN_VID_NR_G,   PROC_ID_EXT_VID_NR_MODE)
 DECL_TOGGLE_ITEM(g_vid_dcv,     STR_SYN_VID_DCV_T,  STR_SYN_VID_DCV_G,  PROC_ID_EXT_VID_DCV)
 DECL_TOGGLE_ITEM(g_vid_rec_frame, STR_SYN_REC_FRAME_T, STR_SYN_REC_FRAME_G, PROC_ID_EXT_REC_FRAME)
+DECL_TOGGLE_ITEM(g_vid_chroma,    STR_SYN_VID_CHROMA_T, STR_SYN_VID_CHROMA_G, PROC_ID_EXT_VID_CHROMA)
 DECL_TOGGLE_ITEM(g_p3_dcal,     STR_SYN_DCAL_T,        STR_SYN_DCAL_G,        PROC_ID_EXT_DISPLAY_CAL)
 DECL_EXEC_ITEM  (g_dcal_live,   STR_SYN_DCAL_LIVE_T,   STR_SYN_DCAL_LIVE_G,   PROC_ID_EXT_DCAL_LIVE)
 DECL_TOGGLE_ITEM(g_dcal_temp,   STR_SYN_DCAL_TEMP_T,   STR_SYN_DCAL_TEMP_G,   PROC_ID_EXT_DCAL_TEMP)
@@ -772,6 +777,11 @@ static struct cmn_setting_props g_vid_dcv_opt_props[A7R3_VID_DCV_OPT_COUNT];
 static struct cmn_setting_node g_vid_dcv_opt_nodes[A7R3_VID_DCV_OPT_COUNT];
 static void *g_vid_dcv_ptrs[A7R3_VID_DCV_OPT_COUNT];
 
+static struct cmn_setting_prop_rec g_vid_chroma_opt_recs[A7R3_VID_CHROMA_OPT_COUNT][8];
+static struct cmn_setting_props g_vid_chroma_opt_props[A7R3_VID_CHROMA_OPT_COUNT];
+static struct cmn_setting_node g_vid_chroma_opt_nodes[A7R3_VID_CHROMA_OPT_COUNT];
+static void *g_vid_chroma_ptrs[A7R3_VID_CHROMA_OPT_COUNT];
+
 /* DisplayCal preset options (0..5) and 7 manual slider options (0..20 -> -10..+10) */
 static struct cmn_setting_prop_rec g_dcal_opt_recs[A7R3_DCAL_PRESET_COUNT][8];
 static struct cmn_setting_props g_dcal_opt_props[A7R3_DCAL_PRESET_COUNT];
@@ -912,9 +922,10 @@ static void *g_sub_vid_p1_ptrs[5] = {
     &g_sub_vid_p1_nodes[0], &g_sub_vid_p1_nodes[1],
     &g_sub_vid_p1_nodes[2], &g_sub_vid_p1_nodes[3], &g_sub_vid_p1_nodes[4]
 };
-static struct cmn_setting_node g_sub_vid_p2_nodes[3];
-static void *g_sub_vid_p2_ptrs[3] = {
-    &g_sub_vid_p2_nodes[0], &g_sub_vid_p2_nodes[1], &g_sub_vid_p2_nodes[2]
+static struct cmn_setting_node g_sub_vid_p2_nodes[4];
+static void *g_sub_vid_p2_ptrs[4] = {
+    &g_sub_vid_p2_nodes[0], &g_sub_vid_p2_nodes[1],
+    &g_sub_vid_p2_nodes[2], &g_sub_vid_p2_nodes[3]
 };
 static struct cmn_setting_node g_sub_vid_pages[2];
 static void *g_sub_vid_page_ptrs[2] = { &g_sub_vid_pages[0], &g_sub_vid_pages[1] };
@@ -1136,6 +1147,9 @@ static void build_native_tree_nodes(unsigned node_vptr)
     init_seq_opt_table(node_vptr, g_vid_dcv_opt_recs, g_vid_dcv_opt_props,
                        g_vid_dcv_opt_nodes, g_vid_dcv_ptrs,
                        A7R3_VID_DCV_OPT_COUNT, STR_SYN_VID_DCV_BASE, STR_SYN_VID_DCV_G);
+    init_seq_opt_table(node_vptr, g_vid_chroma_opt_recs, g_vid_chroma_opt_props,
+                       g_vid_chroma_opt_nodes, g_vid_chroma_ptrs,
+                       A7R3_VID_CHROMA_OPT_COUNT, STR_SYN_VID_CHROMA_BASE, STR_SYN_VID_CHROMA_G);
     init_seq_opt_table(node_vptr, g_dcal_opt_recs, g_dcal_opt_props,
                        g_dcal_opt_nodes, g_dcal_opt_ptrs,
                        A7R3_DCAL_PRESET_COUNT, STR_SYN_DCAL_OPT_BASE, STR_SYN_DCAL_G);
@@ -1214,10 +1228,11 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_sub_vid_p1_nodes[4], node_vptr, g_vid_codec_ptrs,   A7R3_VID_CODEC_OPT_COUNT, &g_vid_codec_props);
     zero_node(&g_sub_vid_pages[0],    node_vptr, g_sub_vid_p1_ptrs,  5,                        &g_subpage_props);
 
-    zero_node(&g_sub_vid_p2_nodes[0], node_vptr, g_vid_nr_ptrs,        A7R3_VID_NR_OPT_COUNT,    &g_vid_nr_props);
-    zero_node(&g_sub_vid_p2_nodes[1], node_vptr, g_vid_dcv_ptrs,       A7R3_VID_DCV_OPT_COUNT,   &g_vid_dcv_props);
-    zero_node(&g_sub_vid_p2_nodes[2], node_vptr, g_rec_frame_opt_ptrs, 2,                        &g_vid_rec_frame_props);
-    zero_node(&g_sub_vid_pages[1],    node_vptr, g_sub_vid_p2_ptrs,    3,                        &g_subpage_props);
+    zero_node(&g_sub_vid_p2_nodes[0], node_vptr, g_vid_nr_ptrs,        A7R3_VID_NR_OPT_COUNT,     &g_vid_nr_props);
+    zero_node(&g_sub_vid_p2_nodes[1], node_vptr, g_vid_dcv_ptrs,       A7R3_VID_DCV_OPT_COUNT,    &g_vid_dcv_props);
+    zero_node(&g_sub_vid_p2_nodes[2], node_vptr, g_rec_frame_opt_ptrs, 2,                         &g_vid_rec_frame_props);
+    zero_node(&g_sub_vid_p2_nodes[3], node_vptr, g_vid_chroma_ptrs,    A7R3_VID_CHROMA_OPT_COUNT, &g_vid_chroma_props);
+    zero_node(&g_sub_vid_pages[1],    node_vptr, g_sub_vid_p2_ptrs,    4,                         &g_subpage_props);
 
     /* Sub-menu 1 Page 1: Live-view 1/4-screen LUT sidebar settings + Tone/PP mode */
     zero_node(&g_sub_lut_p1_nodes[0], node_vptr, NULL,                  0,                           &g_p4_lut_open_props);
@@ -1424,6 +1439,9 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     static const char *const vid_dcv_labels[A7R3_VID_DCV_OPT_COUNT] = {
         "关闭", "柔化 50%"
     };
+    static const char *const vid_chroma_labels[A7R3_VID_CHROMA_OPT_COUNT] = {
+        "原厂 4:2:0 8-bit", "4:2:2 8-bit", "4:2:2 10-bit(伪)"
+    };
     static const char *const dcal_opt_labels[A7R3_DCAL_PRESET_COUNT] = {
         "原厂默认", "轻度去绿", "暖白偏移", "冷白偏移", "轻度增艳", "手动自定义"
     };
@@ -1516,6 +1534,9 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     if (res_id >= STR_SYN_VID_DCV_BASE &&
         res_id < STR_SYN_VID_DCV_BASE + (unsigned)A7R3_VID_DCV_OPT_COUNT)
         return vid_dcv_labels[res_id - STR_SYN_VID_DCV_BASE];
+    if (res_id >= STR_SYN_VID_CHROMA_BASE &&
+        res_id < STR_SYN_VID_CHROMA_BASE + (unsigned)A7R3_VID_CHROMA_OPT_COUNT)
+        return vid_chroma_labels[res_id - STR_SYN_VID_CHROMA_BASE];
     if (res_id >= STR_SYN_VID_PRESET_BASE && res_id <= 0x7f0103ffu)
         return a7r3_video_mod_lookup_utf8(res_id);
     if (res_id >= STR_SYN_EV_HOLD_BASE &&
@@ -1671,6 +1692,11 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         return a7r3_frame_mask_rec_frame_is_ready()
             ? "视频录制时在屏幕外圈叠加半透明红色提示框（支持与画幅遮罩同时开启）"
             : "未匹配录像状态接口，当前不可用";
+    case STR_SYN_VID_CHROMA_T: return "色度与位深";
+    case STR_SYN_VID_CHROMA_G:
+        return a7r3_video_mod_is_ready()
+            ? "仅 1080p 生效：H.264 4:2:2 8-bit 或伪 10-bit 编码（4K 自动回退原厂 4:2:0 8-bit；需开启视频增强）"
+            : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_VID_NR_T:    return "录影降噪控制";
     case STR_SYN_VID_NR_G:
         return a7r3_video_mod_nr_is_ready()
@@ -1945,7 +1971,8 @@ static int is_vid_proc_grayout(int proc_id)
         return a7r3_video_mod_dcv_is_ready() ? 0 : 1;
     if (proc_id == PROC_ID_EXT_REC_FRAME)
         return a7r3_frame_mask_rec_frame_is_ready() ? 0 : 1;
-    if (proc_id >= PROC_ID_EXT_VID_ENABLE && proc_id <= PROC_ID_EXT_VID_CODEC)
+    if ((proc_id >= PROC_ID_EXT_VID_ENABLE && proc_id <= PROC_ID_EXT_VID_CODEC) ||
+        proc_id == PROC_ID_EXT_VID_CHROMA)
         return a7r3_video_mod_is_ready() ? 0 : 1;
     return 0;
 }
@@ -2058,6 +2085,9 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
             return 1;
         case PROC_ID_EXT_VID_CODEC:
             *out_val = a7r3_video_mod_get_codec();
+            return 1;
+        case PROC_ID_EXT_VID_CHROMA:
+            *out_val = a7r3_video_mod_get_chroma();
             return 1;
         case PROC_ID_EXT_VID_NR_MODE:
             *out_val = a7r3_video_mod_get_nr_mode();
@@ -2239,6 +2269,9 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             break;
         case PROC_ID_EXT_VID_CODEC:
             a7r3_video_mod_set_codec(val);
+            break;
+        case PROC_ID_EXT_VID_CHROMA:
+            a7r3_video_mod_set_chroma(val);
             break;
         case PROC_ID_EXT_VID_NR_MODE:
             a7r3_video_mod_set_nr_mode(val);

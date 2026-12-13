@@ -97,6 +97,7 @@ extern volatile uint32_t a7r3_vid_last_orig_lvl;
 extern volatile uint32_t a7r3_vid_last_new_lvl;
 extern volatile uint32_t a7r3_vid_last_orig_gop;
 extern volatile uint32_t a7r3_vid_last_new_gop;
+extern volatile uint32_t a7r3_vid_last_prof;
 extern volatile uint32_t a7r3_vid_dm_hits;
 extern volatile uint32_t a7r3_vid_dm_applied;
 extern volatile uint32_t a7r3_vid_last_dm_kind;
@@ -939,11 +940,12 @@ static long control(unsigned int fd, const void *buf, unsigned long count)
                a7r3_vid_nrstl_applied, a7r3_vid_nrstl_hits,
                staple_state, a7r3_staple_human_hits, a7r3_staple_animal_hits);
         if (a7r3_vid_enc_hits || a7r3_vid_dm_hits) {
-            printk("a7r3_fl4: vid_obs stype=%u %ux%u nal=%08x->%08x lvl=%u->%u gop=%u->%u dm_k=%u ms=%u dm=%02x->%02x\n",
+            printk("a7r3_fl4: vid_obs stype=%u %ux%u nal=%08x->%08x lvl=%u->%u gop=%u->%u prof=%06x dm_k=%u ms=%u dm=%02x->%02x\n",
                    a7r3_vid_last_stype, a7r3_vid_last_w, a7r3_vid_last_h,
                    a7r3_vid_last_orig_nal, a7r3_vid_last_new_nal,
                    a7r3_vid_last_orig_lvl, a7r3_vid_last_new_lvl,
                    a7r3_vid_last_orig_gop, a7r3_vid_last_new_gop,
+                   a7r3_vid_last_prof,
                    a7r3_vid_last_dm_kind, a7r3_vid_last_dm_msize,
                    a7r3_vid_last_dm_orig, a7r3_vid_last_dm_new);
         }

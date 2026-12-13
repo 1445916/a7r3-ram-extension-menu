@@ -87,6 +87,8 @@
 #define A7R3_VID_FLAG_NR_MOV    (1u << 2) /* disable CAMNRMOV (Block 1) in movie ApiIdx {2,4,7} */
 #define A7R3_VID_FLAG_NR_STL    (1u << 3) /* also disable CAMNRSTL (Block 2) in movie ApiIdx==2 */
 #define A7R3_VID_FLAG_NR_MASK   (A7R3_VID_FLAG_NR_MOV | A7R3_VID_FLAG_NR_STL)
+#define A7R3_VID_FLAG_CHROMA422 (1u << 4) /* H.264 High 4:2:2 (profile_idc=122, chroma=2) */
+#define A7R3_VID_FLAG_BIT10     (1u << 5) /* 10-bit encoder container (bit_depth=1, requires CHROMA422) */
 
 #define A7R3_VID_OS_OFF         0u
 #define A7R3_VID_OS_AUTO        1u /* FF->4K, S35->5K */
