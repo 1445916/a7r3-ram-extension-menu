@@ -17,6 +17,8 @@ extern volatile uint32_t a7r3_obs_preview_native[96];
 extern volatile uint32_t a7r3_obs_preview_nat_ok;
 extern volatile int16_t  a7r3_obs_stock_mat[9];
 extern volatile uint32_t a7r3_obs_stock_mat_ok;
+extern volatile int16_t  a7r3_obs_stock_coef[8];
+extern volatile uint32_t a7r3_obs_stock_coef_ok;
 extern volatile uint32_t a7r3_obs_grid_en;
 extern volatile uint32_t a7r3_obs_grid_ptr;
 extern volatile uint32_t a7r3_gamma_rel_hits[2];
@@ -53,8 +55,11 @@ volatile uint32_t a7r3_staple_animal_hits;
 typedef struct {
     uint32_t b3;
     uint8_t  valid;
+    uint8_t  coef_valid;
     int16_t  stock[9];
     int16_t  post[9];
+    int16_t  coef_stock[8];
+    int16_t  coef_post[8];
 } MatCacheEntry;
 
 static MatCacheEntry mat_cache[8];
@@ -101,21 +106,36 @@ static int mat_eq9(const int16_t a[9], const int16_t b[9])
     return 1;
 }
 
+static int coef_eq8(const int16_t a[8], const int16_t b[8])
+{
+    int i;
+    for (i = 0; i < 8; i++) {
+        if (a[i] != b[i])
+            return 0;
+    }
+    return 1;
+}
+
 static MatCacheEntry *find_mat_cache(uint32_t b3, int create)
 {
     MatCacheEntry *empty = 0;
+    MatCacheEntry *victim;
     unsigned i;
     for (i = 0u; i < 8u; i++) {
-        if (mat_cache[i].valid && mat_cache[i].b3 == b3)
+        if ((mat_cache[i].valid || mat_cache[i].coef_valid) && mat_cache[i].b3 == b3)
             return &mat_cache[i];
-        if (!mat_cache[i].valid && !empty)
+        if (!mat_cache[i].valid && !mat_cache[i].coef_valid && !empty)
             empty = &mat_cache[i];
     }
     if (!create)
         return 0;
-    if (empty)
-        return empty;
-    return &mat_cache[(b3 >> 4) & 7u];
+    victim = empty ? empty : &mat_cache[(b3 >> 4) & 7u];
+    if (victim->b3 != b3) {
+        victim->valid = 0u;
+        victim->coef_valid = 0u;
+        victim->b3 = b3;
+    }
+    return victim;
 }
 
 static inline int target_matches_profile(uint32_t target, uint32_t prof)
@@ -172,15 +192,54 @@ static inline uint32_t eval_rel_gamma129(const uint16_t *t, uint32_t y)
     return ((uint32_t)t[idx] * (8u - frac) + (uint32_t)t[idx + 1u] * frac + 4u) >> 3;
 }
 
+static inline uint32_t eval_rel_gamma177(const uint16_t *t, uint32_t y)
+{
+    uint32_t d, idx, frac;
+    if (y >= 1023u)
+        return (uint32_t)t[176];
+    if (y < 128u) {
+        idx = y >> 1;
+        frac = y & 1u;
+        return ((uint32_t)t[idx] * (2u - frac) + (uint32_t)t[idx + 1u] * frac + 1u) >> 1;
+    }
+    if (y < 256u) {
+        d = y - 128u;
+        idx = 64u + (d >> 2);
+        frac = d & 3u;
+        return ((uint32_t)t[idx] * (4u - frac) + (uint32_t)t[idx + 1u] * frac + 2u) >> 2;
+    }
+    if (y < 768u) {
+        d = y - 256u;
+        idx = 96u + (d >> 3);
+        frac = d & 7u;
+        return ((uint32_t)t[idx] * (8u - frac) + (uint32_t)t[idx + 1u] * frac + 4u) >> 3;
+    }
+    d = y - 768u;
+    idx = 160u + (d >> 4);
+    frac = d & 15u;
+    return ((uint32_t)t[idx] * (16u - frac) + (uint32_t)t[idx + 1u] * frac + 8u) >> 4;
+}
+
+static void write_coef_pair(uint32_t b3, uint32_t B, const int16_t coef[8])
+{
+    uint32_t b2;
+    copy_out(b3 + 0x36u, coef, 8);
+    b2 = *(volatile uint32_t *)(uintptr_t)(B + 0x08u);
+    if (b2 != 0u)
+        copy_out(b2 + 0x6au, coef, 8);
+}
+
 /* ---- Hook 1: Matrix + Coef at COORD_VA (0x63d7dd12) ---- */
 static void stub_coord_impl(uint32_t C, uint32_t B)
 {
     A7r3LiveSnapshot live;
-    uint32_t mask, b3, b2;
+    uint32_t mask, b3;
     MatCacheEntry *mc;
     int16_t cur[9];
+    int16_t cur_coef[8];
     int16_t final_mat[9];
     const int16_t *obs_mat;
+    const int16_t *obs_coef;
     int allowed, i;
 
     (void)C;
@@ -195,11 +254,19 @@ static void stub_coord_impl(uint32_t C, uint32_t B)
 
     for (i = 0; i < 9; i++)
         cur[i] = rd16(b3 + 0x50u + (uint32_t)(2 * i));
+    for (i = 0; i < 8; i++)
+        cur_coef[i] = rd16(b3 + 0x36u + (uint32_t)(2 * i));
+
     mc = find_mat_cache(b3, 0);
     obs_mat = (mc && mc->valid == 2u && mat_eq9(cur, mc->post)) ? mc->stock : cur;
     for (i = 0; i < 9; i++)
         a7r3_obs_stock_mat[i] = obs_mat[i];
     a7r3_obs_stock_mat_ok = 1u;
+
+    obs_coef = (mc && mc->coef_valid == 2u && coef_eq8(cur_coef, mc->coef_post)) ? mc->coef_stock : cur_coef;
+    for (i = 0; i < 8; i++)
+        a7r3_obs_stock_coef[i] = obs_coef[i];
+    a7r3_obs_stock_coef_ok = 1u;
 
     allowed = lut_allowed_in_current_mode(&live);
     if (!allowed || !(mask & 1u)) {
@@ -210,8 +277,14 @@ static void stub_coord_impl(uint32_t C, uint32_t B)
             }
             mc->valid = 0u;
         }
-        if (!allowed)
+        if (!allowed) {
+            if (mc && mc->coef_valid == 2u) {
+                if (coef_eq8(cur_coef, mc->coef_post))
+                    write_coef_pair(b3, B, mc->coef_stock);
+                mc->coef_valid = 0u;
+            }
             return;
+        }
     } else {
         if (live.flags & A7R3_LUT_FLAG_MATRIX_MUL) {
             const int16_t *stock;
@@ -249,10 +322,20 @@ static void stub_coord_impl(uint32_t C, uint32_t B)
     }
 
     if (mask & 2u) {
-        copy_out(b3 + 0x36u, live.coef, 8);
-        b2 = *(volatile uint32_t *)(uintptr_t)(B + 0x08u);
-        if (b2 != 0u)
-            copy_out(b2 + 0x6au, live.coef, 8);
+        mc = find_mat_cache(b3, 1);
+        if (!(mc->coef_valid == 2u && mc->b3 == b3 && coef_eq8(cur_coef, mc->coef_post))) {
+            mc->b3 = b3;
+            for (i = 0; i < 8; i++)
+                mc->coef_stock[i] = cur_coef[i];
+        }
+        write_coef_pair(b3, B, live.coef);
+        for (i = 0; i < 8; i++)
+            mc->coef_post[i] = live.coef[i];
+        mc->coef_valid = 2u;
+    } else if (mc && mc->coef_valid == 2u) {
+        if (coef_eq8(cur_coef, mc->coef_post))
+            write_coef_pair(b3, B, mc->coef_stock);
+        mc->coef_valid = 0u;
     }
 }
 
@@ -366,14 +449,18 @@ void photo_gamma_submit(const uint32_t *ordinates, const uint32_t *segment,
     if (gamma_can_apply(&live)) {
         a7r3_gamma_applied[1]++;
         if ((live.flags & A7R3_LUT_FLAG_GAMMA_REL) && ordinates) {
-            uint16_t rel_t[129];
+            uint16_t rel_t[177];
             const uint16_t *src_rel = (const uint16_t *)live.gamma;
+            unsigned n_knots = (live.flags & A7R3_LUT_FLAG_GAMMA_REL177) ? 177u : 129u;
             unsigned i;
             a7r3_gamma_rel_hits[1]++;
-            for (i = 0u; i < 129u; i++)
+            for (i = 0u; i < n_knots; i++)
                 rel_t[i] = src_rel[i];
-            for (i = 0u; i < 96u; i++)
-                live.gamma[i] = eval_rel_gamma129(rel_t, ordinates[i]);
+            for (i = 0u; i < 96u; i++) {
+                live.gamma[i] = (live.flags & A7R3_LUT_FLAG_GAMMA_REL177)
+                    ? eval_rel_gamma177(rel_t, ordinates[i])
+                    : eval_rel_gamma129(rel_t, ordinates[i]);
+            }
         }
         ordinates = live.gamma;
     } else if (live.sel && (live.mask & 4u)) {
@@ -450,8 +537,11 @@ void preview_gamma_copy(uint32_t *dest, const uint32_t *native)
         if ((live.flags & A7R3_LUT_FLAG_GAMMA_REL) && native) {
             const uint16_t *rel = (const uint16_t *)live.gamma;
             a7r3_gamma_rel_hits[0]++;
-            for (i = 0u; i < 96u; i++)
-                dest[i] = eval_rel_gamma129(rel, native[i]);
+            for (i = 0u; i < 96u; i++) {
+                dest[i] = (live.flags & A7R3_LUT_FLAG_GAMMA_REL177)
+                    ? eval_rel_gamma177(rel, native[i])
+                    : eval_rel_gamma129(rel, native[i]);
+            }
             return;
         }
         for (i = 0u; i < 96u; i++)

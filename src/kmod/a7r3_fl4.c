@@ -49,6 +49,8 @@ volatile uint32_t a7r3_obs_preview_native[96];
 volatile uint32_t a7r3_obs_preview_nat_ok;
 volatile int16_t  a7r3_obs_stock_mat[9];
 volatile uint32_t a7r3_obs_stock_mat_ok;
+volatile int16_t  a7r3_obs_stock_coef[8];
+volatile uint32_t a7r3_obs_stock_coef_ok;
 volatile uint32_t a7r3_obs_grid_en;
 volatile uint32_t a7r3_obs_grid_ptr;
 volatile uint32_t a7r3_gamma_rel_hits[2];
@@ -445,7 +447,8 @@ static long write_bank_packet(const void *buf, unsigned long count)
     if (!buf && count == A7R3_LUT_BANK_CMD_PROBE)
         return 0; /* ABI v2 probe */
     if (!buf && count == A7R3_LUT_BANK_CMD_CAPS)
-        return (long)(A7R3_LUT_CAP_GAMMA_REL | A7R3_LUT_CAP_PP_ALLOW | A7R3_LUT_CAP_PROF_MATCH);
+        return (long)(A7R3_LUT_CAP_GAMMA_REL | A7R3_LUT_CAP_PP_ALLOW |
+                      A7R3_LUT_CAP_PROF_MATCH | A7R3_LUT_CAP_GAMMA_REL177);
     if (!buf && count == A7R3_LUT_BANK_CMD_STATUS) {
         uint32_t st = (a7r3_pp_active ? 1u : 0u) |
                       ((a7r3_obs_preview_ok ? 1u : 0u) << 1) |
@@ -481,7 +484,8 @@ static long write_bank_packet(const void *buf, unsigned long count)
             return -22;
     if (bank_rx.flags & A7R3_LUT_FLAG_GAMMA_REL) {
         const uint16_t *t = (const uint16_t *)bank_rx.gamma96;
-        for (i = 0u; i < 129u; i++) {
+        unsigned int n_knots = (bank_rx.flags & A7R3_LUT_FLAG_GAMMA_REL177) ? 177u : 129u;
+        for (i = 0u; i < n_knots; i++) {
             if (t[i] > 1023u || (i && t[i] < t[i - 1u]))
                 return -22;
         }
@@ -849,6 +853,32 @@ static long control(unsigned int fd, const void *buf, unsigned long count)
                    a7r3_obs_stock_mat[3], a7r3_obs_stock_mat[4], a7r3_obs_stock_mat[5],
                    a7r3_obs_stock_mat[6], a7r3_obs_stock_mat[7], a7r3_obs_stock_mat[8],
                    a7r3_obs_grid_en, a7r3_obs_grid_ptr);
+        }
+        if (a7r3_obs_stock_coef_ok) {
+            printk("a7r3_fl4: scoef=%d,%d,%d,%d,%d,%d,%d,%d\n",
+                   a7r3_obs_stock_coef[0], a7r3_obs_stock_coef[1],
+                   a7r3_obs_stock_coef[2], a7r3_obs_stock_coef[3],
+                   a7r3_obs_stock_coef[4], a7r3_obs_stock_coef[5],
+                   a7r3_obs_stock_coef[6], a7r3_obs_stock_coef[7]);
+        }
+        if (count == 1u && a7r3_obs_preview_nat_ok) {
+            unsigned int b;
+            for (b = 0u; b < 96u; b += 24u) {
+                printk("a7r3_fl4: pnat96[%u..%u]=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
+                       b, b + 23u,
+                       a7r3_obs_preview_native[b + 0u],  a7r3_obs_preview_native[b + 1u],
+                       a7r3_obs_preview_native[b + 2u],  a7r3_obs_preview_native[b + 3u],
+                       a7r3_obs_preview_native[b + 4u],  a7r3_obs_preview_native[b + 5u],
+                       a7r3_obs_preview_native[b + 6u],  a7r3_obs_preview_native[b + 7u],
+                       a7r3_obs_preview_native[b + 8u],  a7r3_obs_preview_native[b + 9u],
+                       a7r3_obs_preview_native[b + 10u], a7r3_obs_preview_native[b + 11u],
+                       a7r3_obs_preview_native[b + 12u], a7r3_obs_preview_native[b + 13u],
+                       a7r3_obs_preview_native[b + 14u], a7r3_obs_preview_native[b + 15u],
+                       a7r3_obs_preview_native[b + 16u], a7r3_obs_preview_native[b + 17u],
+                       a7r3_obs_preview_native[b + 18u], a7r3_obs_preview_native[b + 19u],
+                       a7r3_obs_preview_native[b + 20u], a7r3_obs_preview_native[b + 21u],
+                       a7r3_obs_preview_native[b + 22u], a7r3_obs_preview_native[b + 23u]);
+            }
         }
         return 0;
     }

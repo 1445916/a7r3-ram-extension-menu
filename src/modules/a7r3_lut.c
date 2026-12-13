@@ -585,7 +585,9 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
 {
     static const int8_t lvl7[7] = { -6, -4, -2, 0, 2, 4, 6 };
     static const int16_t eye[9] = { 1024, 0, 0, 0, 1024, 0, 0, 0, 1024 };
+    static const int16_t stock_mat[9] = { 1141, -205, 88, -52, 1229, -154, 70, -225, 1179 };
     static const int weights[3] = { 306, 601, 117 };
+    const int16_t *base_mat_ref;
 
     int ti = g_strength_idx;
     int ci = g_contrast_idx;
@@ -594,7 +596,7 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
     int hi = g_highlights_idx;
     int wi = g_shadows_idx;
     int blend, contrast, sat, hl, sh, low, high, gain;
-    int use_rel, use_pp, allow_log;
+    int use_rel, use_rel177, use_pp, allow_log;
     uint32_t target;
     unsigned int floor_v, i, row, col, k;
     int raw_sum[3];
@@ -620,12 +622,14 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
     target = (raw->flags & A7R3_LUT_TARGET_MASK) >> A7R3_LUT_TARGET_SHIFT;
     if (target != A7R3_LUT_TARGET_STD) {
         use_rel = 0;
+        use_rel177 = 0;
         use_pp = 0;
         allow_log = (g_lut_mode == A7R3_LUT_MODE_PP_LOG) &&
                     ((g_kmod_caps & A7R3_LUT_CAP_PROF_MATCH) != 0u);
     } else {
         use_rel = (g_lut_mode != A7R3_LUT_MODE_CLASSIC) &&
                   ((g_kmod_caps & A7R3_LUT_CAP_GAMMA_REL) != 0u);
+        use_rel177 = use_rel && ((g_kmod_caps & A7R3_LUT_CAP_GAMMA_REL177) != 0u);
         use_pp  = (g_lut_mode >= A7R3_LUT_MODE_PP_OVERLAY) && use_rel &&
                   ((g_kmod_caps & A7R3_LUT_CAP_PP_ALLOW) != 0u);
         allow_log = 0;
@@ -634,9 +638,10 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
     pkt->sel = sel;
     pkt->mask = raw->mask & 15u;
     pkt->flags = raw->flags |
-                 (use_rel   ? A7R3_LUT_FLAG_GAMMA_REL : 0u) |
-                 (use_pp    ? A7R3_LUT_FLAG_PP_ALLOW  : 0u) |
-                 (allow_log ? A7R3_LUT_FLAG_LOG_MATCH : 0u);
+                 (use_rel    ? A7R3_LUT_FLAG_GAMMA_REL    : 0u) |
+                 (use_rel177 ? A7R3_LUT_FLAG_GAMMA_REL177 : 0u) |
+                 (use_pp     ? A7R3_LUT_FLAG_PP_ALLOW     : 0u) |
+                 (allow_log  ? A7R3_LUT_FLAG_LOG_MATCH    : 0u);
     pkt->grid_enabled = raw->grid_enabled ? 1u : 0u;
     pkt->pad0 = 0u;
 
@@ -645,8 +650,10 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
                        (int)raw->matrix[row * 3u + 1u] +
                        (int)raw->matrix[row * 3u + 2u];
 
+    base_mat_ref = ((raw->flags & A7R3_LUT_FLAG_MATRIX_MUL) || target != A7R3_LUT_TARGET_STD)
+                       ? eye : stock_mat;
     for (i = 0u; i < 9u; i++)
-        matrix[i] = eye[i] + (((raw->matrix[i] - eye[i]) * blend + 512) >> 10);
+        matrix[i] = base_mat_ref[i] + (((raw->matrix[i] - base_mat_ref[i]) * blend + 512) >> 10);
 
     if (blend > 1024) {
         for (row = 0u; row < 3u; row++) {
@@ -695,12 +702,28 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
 
     if (use_rel) {
         uint16_t *rel = (uint16_t *)pkt->gamma96;
+        unsigned int n_knots = use_rel177 ? 177u : 129u;
         mem_zero_u8(pkt->gamma96, (unsigned)sizeof(pkt->gamma96));
-        for (i = 0u; i < 129u; i++) {
-            int x = (i == 128u) ? 1023 : (int)(i * 8u);
-            int y_look = eval_look_rel_x(raw->gamma96, x);
-            int xb = x + (((y_look - x) * blend + 512) >> 10);
+        for (i = 0u; i < n_knots; i++) {
+            int x;
+            int y_look;
+            int xb;
             uint32_t y;
+            if (!use_rel177) {
+                x = (i == 128u) ? 1023 : (int)(i * 8u);
+            } else if (i <= 64u) {
+                x = (int)(i * 2u);
+            } else if (i <= 96u) {
+                x = (int)(128u + (i - 64u) * 4u);
+            } else if (i <= 160u) {
+                x = (int)(256u + (i - 96u) * 8u);
+            } else if (i < 176u) {
+                x = (int)(768u + (i - 160u) * 16u);
+            } else {
+                x = 1023;
+            }
+            y_look = eval_look_rel_x(raw->gamma96, x);
+            xb = x + (((y_look - x) * blend + 512) >> 10);
             if (xb < 0) xb = 0; else if (xb > 1023) xb = 1023;
             y = a7r3_lut_tone_ordinate(xb, low, high, floor_v);
             if (y > 1023u) y = 1023u;

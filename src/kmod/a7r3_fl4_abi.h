@@ -26,10 +26,11 @@
 #define A7R3_LUT_FD_STAPLE      0x7E63u
 #define A7R3_LUT_FD_LONGEXP     0x7E64u
 
-#define A7R3_LUT_FLAG_MATRIX_MUL (1u << 1)
-#define A7R3_LUT_FLAG_GAMMA_REL  (1u << 2)
-#define A7R3_LUT_FLAG_PP_ALLOW   (1u << 3)
-#define A7R3_LUT_FLAG_LOG_MATCH  (1u << 4)
+#define A7R3_LUT_FLAG_MATRIX_MUL   (1u << 1)
+#define A7R3_LUT_FLAG_GAMMA_REL    (1u << 2)
+#define A7R3_LUT_FLAG_PP_ALLOW     (1u << 3)
+#define A7R3_LUT_FLAG_LOG_MATCH    (1u << 4)
+#define A7R3_LUT_FLAG_GAMMA_REL177 (1u << 5)
 
 #define A7R3_LUT_TARGET_SHIFT    8u
 #define A7R3_LUT_TARGET_MASK     (7u << A7R3_LUT_TARGET_SHIFT)
@@ -46,9 +47,10 @@
 #define A7R3_GAMMA_PROF_HLG      5u
 #define A7R3_GAMMA_PROF_UNKNOWN  6u
 
-#define A7R3_LUT_CAP_GAMMA_REL   (1u << 0)
-#define A7R3_LUT_CAP_PP_ALLOW    (1u << 1)
-#define A7R3_LUT_CAP_PROF_MATCH  (1u << 2)
+#define A7R3_LUT_CAP_GAMMA_REL    (1u << 0)
+#define A7R3_LUT_CAP_PP_ALLOW     (1u << 1)
+#define A7R3_LUT_CAP_PROF_MATCH   (1u << 2)
+#define A7R3_LUT_CAP_GAMMA_REL177 (1u << 3)
 
 #define A7R3_LUT_BANK_CMD_PROBE  0u
 #define A7R3_LUT_BANK_CMD_OFF    1u
