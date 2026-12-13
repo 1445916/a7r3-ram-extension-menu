@@ -462,6 +462,8 @@ static void pb_build_reticle(int cx, int cy, int hw, int hh, int style)
     pb_fill_rect_list(cx - 1, cy - 1, 2, 2, col_fg);
 }
 
+static int ov_covers_px(unsigned x, unsigned y);
+
 static void pb_stamp_pixels(int refresh_orig)
 {
     unsigned i, n = g_pb_px_cnt;
@@ -474,6 +476,8 @@ static void pb_stamp_pixels(int refresh_orig)
         }
         unsigned x = g_pb_px[i].x;
         unsigned y = g_pb_px[i].y;
+        if (ov_covers_px(x, y))
+            continue;
         unsigned off = y * A7R3_FB_W + x;
         uint16_t cur = g_flip_va[off];
         uint16_t curb = g_flip_vb[off];
@@ -520,6 +524,7 @@ static int pb_px_nibble_close(uint16_t a, uint16_t b, int tol)
 static int pb_box_sample_state(void)
 {
     unsigned n = g_pb_px_cnt;
+    unsigned i0 = 0u, i1;
     unsigned off0, off1, mz0, mz1;
     uint16_t d0, d1, o0, o1;
     int intact = 1, overlay = 0, restored = 0;
@@ -527,14 +532,21 @@ static int pb_box_sample_state(void)
 
     if (!g_fb_ok || !g_pb_box_active || n == 0u)
         return 0;
-    off0 = (unsigned)g_pb_px[0].y * A7R3_FB_W + (unsigned)g_pb_px[0].x;
-    off1 = (unsigned)g_pb_px[n - 1u].y * A7R3_FB_W + (unsigned)g_pb_px[n - 1u].x;
-    mz0 = a7r3_morton_index(g_pb_px[0].x, g_pb_px[0].y);
-    mz1 = a7r3_morton_index(g_pb_px[n - 1u].x, g_pb_px[n - 1u].y);
-    d0 = g_pb_px[0].drawn;
-    d1 = g_pb_px[n - 1u].drawn;
-    o0 = g_pb_px[0].orig;
-    o1 = g_pb_px[n - 1u].orig;
+    while (i0 < n && ov_covers_px(g_pb_px[i0].x, g_pb_px[i0].y))
+        i0++;
+    if (i0 >= n)
+        return 1;
+    i1 = n - 1u;
+    while (i1 > i0 && ov_covers_px(g_pb_px[i1].x, g_pb_px[i1].y))
+        i1--;
+    off0 = (unsigned)g_pb_px[i0].y * A7R3_FB_W + (unsigned)g_pb_px[i0].x;
+    off1 = (unsigned)g_pb_px[i1].y * A7R3_FB_W + (unsigned)g_pb_px[i1].x;
+    mz0 = a7r3_morton_index(g_pb_px[i0].x, g_pb_px[i0].y);
+    mz1 = a7r3_morton_index(g_pb_px[i1].x, g_pb_px[i1].y);
+    d0 = g_pb_px[i0].drawn;
+    d1 = g_pb_px[i1].drawn;
+    o0 = g_pb_px[i0].orig;
+    o1 = g_pb_px[i1].orig;
 
     for (buf = 0; buf < 3; buf++) {
         uint16_t c0, c1;
@@ -1171,65 +1183,143 @@ static void panel_tick(void)
         panel_write_morton(g_panel_stage);
 }
 
-/* ---- persistent bitmap overlay (waveform) ----
- * Worker threads stage a bitmap with a7r3_fb_overlay_set(); the present ioctl hook (UI thread) applies it. */
-#define OV_MAX_W  A7R3_FB_OVL_MAX_W
-#define OV_MAX_H  A7R3_FB_OVL_MAX_H
+/* ---- persistent bitmap overlays (waveform + secondary badge) ----
+ * Worker threads stage a bitmap; the present ioctl hook (UI thread) or overlay_pump applies both slots. */
+#define OV_MAX_PIXELS A7R3_FB_OVL_MAX_PIXELS
+#define BG_MAX_PIXELS A7R3_FB_BADGE_MAX_PIXELS
 
-static volatile int g_ov_req;                   /* 1 = new bitmap staged, 2 = hide requested */
-static int g_ov_req_x, g_ov_req_y, g_ov_req_w, g_ov_req_h;
-static uint16_t g_ov_req_pix[OV_MAX_W * OV_MAX_H];
-static int g_ov_on;                             /* UI thread only from here on */
-static int g_ov_painted;
-static int g_ov_x, g_ov_y, g_ov_w, g_ov_h;
-static uint16_t g_ov_pix[OV_MAX_W * OV_MAX_H];
-static uint16_t g_ov_old[OV_MAX_W * OV_MAX_H];  /* previous bitmap (valid when g_ov_old_valid) */
-static int g_ov_old_valid;
+typedef struct {
+    volatile int req;                           /* 1 = new bitmap staged, 2 = hide requested */
+    int req_x, req_y, req_w, req_h, req_scale;
+    uint16_t *req_pix;
+    int on;                                     /* UI thread only from here on */
+    int painted;
+    int x, y, w, h, scale;
+    uint16_t *pix;
+    uint16_t *old;                              /* previous bitmap (valid when old_valid) */
+    int old_valid;
+    unsigned max_pixels;
+    int max_scale;
+} ov_slot_t;
 
-int a7r3_fb_overlay_set(int x, int y, int w, int h, const uint16_t *pix)
+static uint16_t g_ov_req_pix[OV_MAX_PIXELS];
+static uint16_t g_ov_pix[OV_MAX_PIXELS];
+static uint16_t g_ov_old[OV_MAX_PIXELS];
+static uint16_t g_bg_req_pix[BG_MAX_PIXELS];
+static uint16_t g_bg_pix[BG_MAX_PIXELS];
+static uint16_t g_bg_old[BG_MAX_PIXELS];
+
+static ov_slot_t g_ov_slot = {
+    .req_scale = 1, .scale = 1,
+    .req_pix = g_ov_req_pix, .pix = g_ov_pix, .old = g_ov_old,
+    .max_pixels = OV_MAX_PIXELS, .max_scale = 2,
+};
+
+static ov_slot_t g_bg_slot = {
+    .req_scale = 1, .scale = 1,
+    .req_pix = g_bg_req_pix, .pix = g_bg_pix, .old = g_bg_old,
+    .max_pixels = BG_MAX_PIXELS, .max_scale = 1,
+};
+
+static int ov_slot_covers(const ov_slot_t *s, unsigned x, unsigned y)
+{
+    int dw, dh;
+    if (!s->on)
+        return 0;
+    dw = s->w * s->scale;
+    dh = s->h * s->scale;
+    return (int)x >= s->x && (int)x < s->x + dw &&
+           (int)y >= s->y && (int)y < s->y + dh;
+}
+
+static int ov_covers_px(unsigned x, unsigned y)
+{
+    return ov_slot_covers(&g_ov_slot, x, y) || ov_slot_covers(&g_bg_slot, x, y);
+}
+
+static int ov_slot_set(ov_slot_t *s, int x, int y, int w, int h, int scale, const uint16_t *pix)
 {
     unsigned i, n;
+    int dw, dh;
 
-    if (!pix || w <= 0 || h <= 0 || w > (int)OV_MAX_W || h > (int)OV_MAX_H ||
-        x < 0 || y < 0 || x + w > (int)A7R3_FB_W || y + h > (int)A7R3_FB_H)
+    if (!pix || w <= 0 || h <= 0 ||
+        (unsigned)w > A7R3_FB_W || (unsigned)h > A7R3_FB_H ||
+        scale < 1 || scale > s->max_scale)
         return -1;
-    if (g_ov_req == 1)
+    n = (unsigned)w * (unsigned)h;
+    if (n > s->max_pixels)
+        return -1;
+    dw = w * scale;
+    dh = h * scale;
+    if (x < 0 || y < 0 || x + dw > (int)A7R3_FB_W || y + dh > (int)A7R3_FB_H)
+        return -1;
+    if (s->req == 1)
         return -1;                              /* previous bitmap not consumed yet */
-    n = (unsigned)(w * h);
     for (i = 0u; i < n; i++)
-        g_ov_req_pix[i] = pix[i];
-    g_ov_req_x = x; g_ov_req_y = y; g_ov_req_w = w; g_ov_req_h = h;
+        s->req_pix[i] = pix[i];
+    s->req_x = x; s->req_y = y; s->req_w = w; s->req_h = h;
+    s->req_scale = scale;
     a7r3_dsb();
-    g_ov_req = 1;
+    s->req = 1;
     a7r3_dsb();
     return 0;
 }
 
-void a7r3_fb_overlay_hide(void)
+static void ov_slot_hide(ov_slot_t *s)
 {
     a7r3_dsb();
-    g_ov_req = 2;
+    s->req = 2;
     a7r3_dsb();
+}
+
+int a7r3_fb_overlay_set_scaled(int x, int y, int w, int h, int scale, const uint16_t *pix)
+{
+    return ov_slot_set(&g_ov_slot, x, y, w, h, scale, pix);
+}
+
+int a7r3_fb_overlay_set(int x, int y, int w, int h, const uint16_t *pix)
+{
+    return ov_slot_set(&g_ov_slot, x, y, w, h, 1, pix);
+}
+
+void a7r3_fb_overlay_hide(void)
+{
+    ov_slot_hide(&g_ov_slot);
+}
+
+int a7r3_fb_badge_set(int x, int y, int w, int h, const uint16_t *pix)
+{
+    return ov_slot_set(&g_bg_slot, x, y, w, h, 1, pix);
+}
+
+void a7r3_fb_badge_hide(void)
+{
+    ov_slot_hide(&g_bg_slot);
 }
 
 static int ov_pending(void)
 {
-    return g_ov_req || g_ov_on;
+    return g_ov_slot.req || g_ov_slot.on || g_bg_slot.req || g_bg_slot.on;
 }
 
 /* Paint the bitmap, but only into pixels that are transparent (0), already ours (new or previous bitmap).
  * Anything else was drawn by the native UI meanwhile and is left untouched, so we never cut holes into it. */
-static void ov_write(const uint16_t *src)
+static void ov_slot_write(const ov_slot_t *s)
 {
-    int x, y;
+    int dx, dy;
+    int sc = s->scale;
+    int dw = s->w * sc;
+    int dh = s->h * sc;
 
-    for (y = 0; y < g_ov_h; y++) {
-        unsigned sy = (unsigned)(g_ov_y + y);
-        for (x = 0; x < g_ov_w; x++) {
-            unsigned k = (unsigned)(y * g_ov_w + x);
-            uint16_t px = src[k];
-            uint16_t ob = g_ov_old_valid ? g_ov_old[k] : 0;
-            unsigned sx = (unsigned)(g_ov_x + x);
+    for (dy = 0; dy < dh; dy++) {
+        int y = (sc == 2) ? (dy >> 1) : dy;
+        unsigned sy = (unsigned)(s->y + dy);
+        for (dx = 0; dx < dw; dx++) {
+            int x = (sc == 2) ? (dx >> 1) : dx;
+            unsigned k = (unsigned)(y * s->w + x);
+            uint16_t px = s->pix[k];
+            uint16_t ob = s->old_valid ? s->old[k] : 0;
+            unsigned sx = (unsigned)(s->x + dx);
             unsigned io = sy * A7R3_FB_W + sx;
             unsigned mi = a7r3_morton_index(sx, sy);
             uint16_t c;
@@ -1248,16 +1338,21 @@ static void ov_write(const uint16_t *src)
 /* Hide: clear (transparent 0) only the pixels that still hold our bitmap, per surface. Pixels the native UI
  * has repainted meanwhile (a popup, a page redraw) are left alone, so no stale snapshot is written back and
  * no hole is cut into a menu. The overlay is meant for a clean (no-UI) playback OSD, where 0 is the base. */
-static void ov_restore(void)
+static void ov_slot_restore(ov_slot_t *s)
 {
-    int x, y;
+    int dx, dy;
+    int sc = s->scale;
+    int dw = s->w * sc;
+    int dh = s->h * sc;
 
-    if (g_ov_painted) {
-        for (y = 0; y < g_ov_h; y++) {
-            unsigned sy = (unsigned)(g_ov_y + y);
-            for (x = 0; x < g_ov_w; x++) {
-                uint16_t px = g_ov_pix[y * g_ov_w + x];
-                unsigned sx = (unsigned)(g_ov_x + x);
+    if (s->painted) {
+        for (dy = 0; dy < dh; dy++) {
+            int y = (sc == 2) ? (dy >> 1) : dy;
+            unsigned sy = (unsigned)(s->y + dy);
+            for (dx = 0; dx < dw; dx++) {
+                int x = (sc == 2) ? (dx >> 1) : dx;
+                uint16_t px = s->pix[y * s->w + x];
+                unsigned sx = (unsigned)(s->x + dx);
                 unsigned io = sy * A7R3_FB_W + sx;
                 unsigned mi = a7r3_morton_index(sx, sy);
                 if (g_flip_va[io] == px) g_flip_va[io] = 0;
@@ -1267,19 +1362,29 @@ static void ov_restore(void)
         }
         a7r3_dsb();
     }
-    g_ov_painted = 0;
-    g_ov_on = 0;
-    g_ov_old_valid = 0;
+    s->painted = 0;
+    s->on = 0;
+    s->old_valid = 0;
 }
 
-/* True unless a sampled overlay pixel was cleared to 0 on a flip surface (native full clear). */
-static int ov_intact(void)
+/* True unless a sampled non-transparent overlay pixel was cleared to 0 on a flip surface (native full clear). */
+static int ov_slot_intact(const ov_slot_t *s)
 {
     unsigned k;
+    unsigned dw = (unsigned)(s->w * s->scale);
+    unsigned dh = (unsigned)(s->h * s->scale);
+    int sc = s->scale;
 
     for (k = 0u; k < 24u; k++) {            /* 24 个散点；除数均为常数，避免 __aeabi_uidiv */
-        unsigned sx = (unsigned)g_ov_x + (((2u * k + 1u) * (unsigned)g_ov_w) / 48u);
-        unsigned sy = (unsigned)g_ov_y + ((((k * 7u + 3u) % 24u) * (unsigned)g_ov_h) / 24u);
+        unsigned dx = (((2u * k + 1u) * dw) / 48u);
+        unsigned dy = ((((k * 7u + 3u) % 24u) * dh) / 24u);
+        unsigned x = (sc == 2) ? (dx >> 1) : dx;
+        unsigned y = (sc == 2) ? (dy >> 1) : dy;
+        unsigned sx, sy;
+        if (s->pix[y * (unsigned)s->w + x] == 0u)
+            continue;
+        sx = (unsigned)s->x + dx;
+        sy = (unsigned)s->y + dy;
         if (g_flip_va[sy * A7R3_FB_W + sx] == 0 || g_flip_vb[sy * A7R3_FB_W + sx] == 0)
             return 0;                   /* native cleared the OSD under us: repaint (non-zero foreign pixels are left alone) */
     }
@@ -1288,15 +1393,16 @@ static int ov_intact(void)
 
 static volatile int g_ov_lock;
 
-static void ov_tick_locked(void);
+static void ov_slot_tick_locked(ov_slot_t *s);
 
-/* Present ioctl hook and the worker (a7r3_fb_overlay_pump) both apply the overlay; whoever gets the lock
+/* Present ioctl hook and the worker (a7r3_fb_overlay_pump) both apply the overlays; whoever gets the lock
  * does it, the other skips (the next present / pump retries). */
 static void ov_tick(void)
 {
     if (__sync_lock_test_and_set(&g_ov_lock, 1))
         return;
-    ov_tick_locked();
+    ov_slot_tick_locked(&g_ov_slot);
+    ov_slot_tick_locked(&g_bg_slot);
     __sync_lock_release(&g_ov_lock);
 }
 
@@ -1307,42 +1413,43 @@ void a7r3_fb_overlay_pump(void)
         ov_tick();
 }
 
-static void ov_tick_locked(void)
+static void ov_slot_tick_locked(ov_slot_t *s)
 {
-    int req = g_ov_req;
+    int req = s->req;
 
     if (req == 2) {
-        ov_restore();
-        g_ov_req = 0;
+        ov_slot_restore(s);
+        s->req = 0;
         return;
     }
     if (req == 1) {
-        unsigned i, n = (unsigned)(g_ov_req_w * g_ov_req_h);
-        int same = g_ov_on && g_ov_painted && g_ov_x == g_ov_req_x && g_ov_y == g_ov_req_y &&
-                   g_ov_w == g_ov_req_w && g_ov_h == g_ov_req_h;
+        unsigned i, n = (unsigned)(s->req_w * s->req_h);
+        int same = s->on && s->painted && s->x == s->req_x && s->y == s->req_y &&
+                   s->w == s->req_w && s->h == s->req_h && s->scale == s->req_scale;
 
-        if (g_ov_on && !same)
-            ov_restore();               /* clears with the OLD pix/rect, so do it before replacing them */
-        g_ov_x = g_ov_req_x; g_ov_y = g_ov_req_y; g_ov_w = g_ov_req_w; g_ov_h = g_ov_req_h;
-        g_ov_old_valid = 0;
-        if (g_ov_painted && same) {
+        if (s->on && !same)
+            ov_slot_restore(s);         /* clears with the OLD pix/rect, so do it before replacing them */
+        s->x = s->req_x; s->y = s->req_y; s->w = s->req_w; s->h = s->req_h;
+        s->scale = s->req_scale;
+        s->old_valid = 0;
+        if (s->painted && same) {
             for (i = 0u; i < n; i++)
-                g_ov_old[i] = g_ov_pix[i];
-            g_ov_old_valid = 1;
+                s->old[i] = s->pix[i];
+            s->old_valid = 1;
         }
         for (i = 0u; i < n; i++)
-            g_ov_pix[i] = g_ov_req_pix[i];
-        g_ov_on = 1;
-        g_ov_painted = 0;                       /* (re)paint with the new pixels below */
-        g_ov_req = 0;
+            s->pix[i] = s->req_pix[i];
+        s->on = 1;
+        s->painted = 0;                         /* (re)paint with the new pixels below */
+        s->req = 0;
         a7r3_dsb();
     }
-    if (!g_ov_on)
+    if (!s->on)
         return;
-    if (g_ov_painted == 1 && ov_intact())
+    if (s->painted == 1 && ov_slot_intact(s))
         return;
-    ov_write(g_ov_pix);
-    g_ov_painted = 1;
+    ov_slot_write(s);
+    s->painted = 1;
 }
 
 static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
@@ -1365,8 +1472,6 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
             panel_tick();
         if (toast_pending())
             toast_tick();
-        if (ov_pending())
-            ov_tick();
     }
     if (req == 0xc0048211UL || req == 0xc0048212UL) {
         if (guard && g_guard_active) {
@@ -1384,6 +1489,8 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
                 a7r3_dsb();
             }
         }
+        if (ov_pending())
+            ov_tick();
     }
     return rc;
 }

@@ -149,6 +149,11 @@ def load_hw_cal() -> dict:
         "cc1_gain_scale": 1.0,
         "cc1_mix_scale": 1.0,
         "pnat_curves": {},
+        "pp_stock_coef": {
+            "slog2": [-60.0, -24.0, -60.0, -24.0, 64.0, 64.0, 64.0, 64.0],
+            "slog3": [-60.0, -24.0, -60.0, -24.0, 64.0, 64.0, 64.0, 64.0],
+            "hlg":   [-98.0, -10.0, -14.0, -13.0, 73.0, 62.0, 90.0, 74.0],
+        },
         "calibrated": False,
     }
     if HW_CAL_PATH.is_file():
@@ -179,6 +184,11 @@ def load_hw_cal() -> dict:
                     arr = np.asarray(v, dtype=np.float64)
                     if arr.shape == (96,) and np.all(np.isfinite(arr)):
                         cfg["pnat_curves"][k] = arr
+            if isinstance(raw.get("pp_stock_coef"), dict):
+                for k, v in raw["pp_stock_coef"].items():
+                    arr = np.asarray(v, dtype=np.float64)
+                    if arr.shape == (8,) and np.all(np.isfinite(arr)):
+                        cfg["pp_stock_coef"][k] = [float(x) for x in arr]
             cfg["calibrated"] = True
         except Exception as exc:
             print(f"[!] 忽略无效的硬件标定文件 {HW_CAL_PATH.name}: {exc}", file=sys.stderr)
@@ -795,11 +805,14 @@ def fit_cube_oklab_joint(
     gamma_override: np.ndarray | None = None,
     linear_domain: bool = False,
     iters: int = 3,
+    apply_src_scoef: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, float]]:
     """4-stage alternating perceptual OKLab optimizer (Matrix + Gamma96 + coef[8] + 5x9x9 Grid)."""
     pnat = pnat_curve_96(source)
     pnat_norm = pnat / 1023.0
     x_axis_norm = linear_x_axis_96(source)
+    raw_scoef = HW_CAL["pp_stock_coef"].get(source) if (apply_src_scoef and linear_domain) else None
+    src_scoef = np.asarray(raw_scoef, dtype=np.float64) if raw_scoef is not None else None
 
     def _to_target(pts_lin: np.ndarray) -> np.ndarray:
         if rel_mat and source == "std":
@@ -808,6 +821,8 @@ def fit_cube_oklab_joint(
             return target_rgb_fn(x_enc)
         if linear_domain:
             x_enc = np.stack([np.interp(pts_lin[..., c], x_axis_norm, pnat_norm) for c in range(3)], axis=-1)
+            if src_scoef is not None:
+                x_enc = apply_coef8(x_enc, src_scoef)
             return target_rgb_fn(x_enc)
         return target_rgb_fn(pts_lin)
 
@@ -1177,6 +1192,7 @@ def make_builtin_log_looks() -> list[dict]:
             gamma_override=gam96,
             linear_domain=True,
             iters=3,
+            apply_src_scoef=False,
         )
         has_grid = int(np.any(grid_q7 != 0))
         mask = 0x7 | (0x8 if has_grid else 0x0)

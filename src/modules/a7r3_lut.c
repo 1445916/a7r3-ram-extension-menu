@@ -687,8 +687,17 @@ static void build_bank_packet(const struct decoded_look_raw *raw, uint32_t sel, 
     }
 
     for (i = 0u; i < 8u; i++) {
-        int neutral = (i < 4u) ? 0 : 128;
-        int val = neutral + (((raw->coef[i] - neutral) * blend + 512) >> 10);
+        static const int16_t slog_scoef[8] = { -60, -24, -60, -24, 64, 64, 64, 64 };
+        static const int16_t hlg_scoef[8]  = { -98, -10, -14, -13, 73, 62, 90, 74 };
+        int neutral;
+        int val;
+        if (target == A7R3_LUT_TARGET_SLOG2 || target == A7R3_LUT_TARGET_SLOG3)
+            neutral = (int)slog_scoef[i];
+        else if (target == A7R3_LUT_TARGET_HLG)
+            neutral = (int)hlg_scoef[i];
+        else
+            neutral = (i < 4u) ? 0 : 128;
+        val = neutral + (((raw->coef[i] - neutral) * blend + 512) >> 10);
         if (i >= 4u) {
             val = (val * (1024 + sat * 48) + 512) >> 10;
             if (val < 0) val = 0;

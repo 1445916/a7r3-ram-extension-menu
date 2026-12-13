@@ -109,10 +109,16 @@ void a7r3_input_set_key_intercept_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_long_exp_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_shortcut_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_panel_cb(a7r3_key_intercept_cb cb);
+void a7r3_input_set_pbwave_key_cb(a7r3_key_intercept_cb cb);
 
 /* Optional synchronous 3-word OSAL key/dial interceptor for EV hold-key control. */
 typedef int (*a7r3_key_raw_cb)(unsigned code, unsigned w1, unsigned w2);
 void a7r3_input_set_ev_hold_cb(a7r3_key_raw_cb cb);
+
+/* Optional synchronous touch interceptor on QID_TOUCH.
+ * phase: 1=down, 2=move, 0=up/cancel. Return 1 to consume/drop the event. */
+typedef int (*a7r3_touch_intercept_cb)(int x, int y, int phase, unsigned ms);
+void a7r3_input_set_touch_intercept_cb(a7r3_touch_intercept_cb cb);
 
 /* Match physical key code against shared shortcut modes:
  * 0=Off, 1=Fn, 2=MENU, 3=C1, 4=C2, 5=C3, 6=C4. */

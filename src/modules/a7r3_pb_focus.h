@@ -38,5 +38,6 @@ int  a7r3_pb_focus_in_group_inside(void);
 /* 最近一次 PlayStillSingle 回调里的主图信息（w/h/rot 来自回调 w[2..4]，orient 为 EXIF 方向，未取到 EXIF 时为 1），
  * 返回回调序号（每次回放新图 +1）。 */
 unsigned a7r3_pb_focus_main_info(unsigned *w, unsigned *h, unsigned *rot, unsigned *orient);
+int      a7r3_pb_focus_get_point(int *cx, int *cy);
 
 #endif /* A7R3_PB_FOCUS_H */

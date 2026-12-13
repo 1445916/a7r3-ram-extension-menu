@@ -313,10 +313,12 @@
 #define STR_SYN_LEXP_OPT_BASE     0x7f010450u /* 4 items */
 #define STR_SYN_PBWAVE_T          0x7f010460u
 #define STR_SYN_PBWAVE_G          0x7f010461u
-#define STR_SYN_PBWAVE_GREEN      0x7f010462u
-#define STR_SYN_PBWAVE_WHITE      0x7f010463u
+#define STR_SYN_PBWAVE_LUMA       0x7f010462u
 #define STR_SYN_PBE_SUB_T         0x7f010464u
 #define STR_SYN_PBE_SUB_G         0x7f010465u
+#define STR_SYN_PBWAVE_PARADE     0x7f010466u
+#define STR_SYN_PBWAVE_WAVEVEC    0x7f010467u
+#define STR_SYN_PBWAVE_FALSECOLOR 0x7f010468u
 #define STR_SYN_LUT_MODE_T        0x7f010470u
 #define STR_SYN_LUT_MODE_G        0x7f010471u
 #define STR_SYN_LUT_MODE_BASE     0x7f010472u /* 4 items */
@@ -646,10 +648,12 @@ DECL_OPT_REC(g_opt_pb_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_PB_FOCUS_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_pb_m1, STR_SYN_PB_SMALL,     STR_SYN_PB_FOCUS_G, 0u, 0u, 1u)
 DECL_OPT_REC(g_opt_pb_m2, STR_SYN_PB_LARGE,     STR_SYN_PB_FOCUS_G, 0u, 0u, 2u)
 
-/* Playback waveform options (0=Off, 1=Green, 2=White) */
-DECL_OPT_REC(g_opt_pbwave_m0, STR_SYN_SFX_MODE_OFF,   STR_SYN_PBWAVE_G, 0u, 0u, 0u)
-DECL_OPT_REC(g_opt_pbwave_m1, STR_SYN_PBWAVE_GREEN,   STR_SYN_PBWAVE_G, 0u, 0u, 1u)
-DECL_OPT_REC(g_opt_pbwave_m2, STR_SYN_PBWAVE_WHITE,   STR_SYN_PBWAVE_G, 0u, 0u, 2u)
+/* Playback scopes options (0=Off, 1=Luma, 2=Parade, 3=Wave+Vec, 4=FalseColor) */
+DECL_OPT_REC(g_opt_pbwave_m0, STR_SYN_SFX_MODE_OFF,      STR_SYN_PBWAVE_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_pbwave_m1, STR_SYN_PBWAVE_LUMA,       STR_SYN_PBWAVE_G, 0u, 0u, 1u)
+DECL_OPT_REC(g_opt_pbwave_m2, STR_SYN_PBWAVE_PARADE,     STR_SYN_PBWAVE_G, 0u, 0u, 2u)
+DECL_OPT_REC(g_opt_pbwave_m3, STR_SYN_PBWAVE_WAVEVEC,    STR_SYN_PBWAVE_G, 0u, 0u, 3u)
+DECL_OPT_REC(g_opt_pbwave_m4, STR_SYN_PBWAVE_FALSECOLOR, STR_SYN_PBWAVE_G, 0u, 0u, 4u)
 
 /* Live-view framing mask options (0=Off, 1=4:3, 2=1:1, 3=2.35:1) */
 DECL_OPT_REC(g_opt_mask_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_MASK_G, 0u, 0u, 0u)
@@ -841,9 +845,10 @@ static void *g_cfg_auto_opt_ptrs[2]   = { &g_opt_nodes_onoff[24], &g_opt_nodes_o
 static void *g_rlcd60_opt_ptrs[2]     = { &g_opt_nodes_onoff[26], &g_opt_nodes_onoff[27] };
 static void *g_rec_frame_opt_ptrs[2]  = { &g_opt_nodes_onoff[28], &g_opt_nodes_onoff[29] };
 
-static struct cmn_setting_node g_pbwave_mode_nodes[3];
-static void *g_pbwave_mode_ptrs[3] = {
-    &g_pbwave_mode_nodes[0], &g_pbwave_mode_nodes[1], &g_pbwave_mode_nodes[2]
+static struct cmn_setting_node g_pbwave_mode_nodes[A7R3_PB_WAVE_MODE_COUNT];
+static void *g_pbwave_mode_ptrs[A7R3_PB_WAVE_MODE_COUNT] = {
+    &g_pbwave_mode_nodes[0], &g_pbwave_mode_nodes[1], &g_pbwave_mode_nodes[2],
+    &g_pbwave_mode_nodes[3], &g_pbwave_mode_nodes[4]
 };
 static struct cmn_setting_node g_pb_mode_nodes[3];
 static void *g_pb_mode_ptrs[3]   = {
@@ -1066,6 +1071,8 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_pbwave_mode_nodes[0], node_vptr, NULL, 0, &g_opt_pbwave_m0_props);
     zero_node(&g_pbwave_mode_nodes[1], node_vptr, NULL, 0, &g_opt_pbwave_m1_props);
     zero_node(&g_pbwave_mode_nodes[2], node_vptr, NULL, 0, &g_opt_pbwave_m2_props);
+    zero_node(&g_pbwave_mode_nodes[3], node_vptr, NULL, 0, &g_opt_pbwave_m3_props);
+    zero_node(&g_pbwave_mode_nodes[4], node_vptr, NULL, 0, &g_opt_pbwave_m4_props);
 
     zero_node(&g_pb_mode_nodes[0], node_vptr, NULL, 0, &g_opt_pb_m0_props);
     zero_node(&g_pb_mode_nodes[1], node_vptr, NULL, 0, &g_opt_pb_m1_props);
@@ -1261,7 +1268,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
 
     /* Sub-menu: 相册显示增强（相册焦点 + 波形图，1 个子页 2 项） */
     zero_node(&g_sub_pbe_nodes[0], node_vptr, g_pb_mode_ptrs,     3, &g_p1_pb_props);
-    zero_node(&g_sub_pbe_nodes[1], node_vptr, g_pbwave_mode_ptrs, 3, &g_p4_pbwave_props);
+    zero_node(&g_sub_pbe_nodes[1], node_vptr, g_pbwave_mode_ptrs, A7R3_PB_WAVE_MODE_COUNT, &g_p4_pbwave_props);
     zero_node(&g_sub_pbe_page, node_vptr, g_sub_pbe_ptrs, 2, &g_subpage_props);
 
     /* Sub-menu: 曝光补偿波轮（屏蔽物理波轮 + 长按按键+波轮调EV） */
@@ -1809,10 +1816,12 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_CFG_SAVE_G:   return "立刻将拓展菜单全部当前设置保存到 SD 卡 A7R3EXT\\CONFIG.CFG";
     case STR_SYN_PBE_SUB_T:    return "相册显示增强";
     case STR_SYN_PBE_SUB_G:    return "进入二级菜单设置相册对焦点显示与二维亮度波形图";
-    case STR_SYN_PBWAVE_T:     return "相册显示波形图";
-    case STR_SYN_PBWAVE_G:     return "在相册信息页叠加二维亮度波形图，翻页自动刷新";
-    case STR_SYN_PBWAVE_GREEN: return "绿色";
-    case STR_SYN_PBWAVE_WHITE: return "白色";
+    case STR_SYN_PBWAVE_T:          return "相册显示波形图";
+    case STR_SYN_PBWAVE_G:          return "相册 DISP 循环新增独立示波器页(无文字遮挡)；单击切换模式，双击放大/退出";
+    case STR_SYN_PBWAVE_LUMA:       return "亮度波形";
+    case STR_SYN_PBWAVE_PARADE:     return "RGB 分量图";
+    case STR_SYN_PBWAVE_WAVEVEC:    return "波形 + 矢量图";
+    case STR_SYN_PBWAVE_FALSECOLOR: return "伪色曝光图";
     case STR_SYN_LEXP_T:       return "扩展长曝档位";
     case STR_SYN_LEXP_G:
         return a7r3_long_exp_is_ready()

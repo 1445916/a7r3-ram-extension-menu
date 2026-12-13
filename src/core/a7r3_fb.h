@@ -89,15 +89,24 @@ void a7r3_fb_panel_hide(void);
 void a7r3_fb_panel_drop(void);
 int  a7r3_fb_panel_is_active(void);
 
-/* Persistent bitmap overlay (e.g. waveform), max 256x128. `pix` is w*h RGBA4444 row-major and is copied.
- * Safe to call from any thread; painted after each GPU present (hook must be installed) and repainted
- * only when the native UI overwrote it. The native pixels under it are saved on the first paint and
- * written back on hide. Updates must keep the same x/y/w/h; a different rect hides the old one first. */
-#define A7R3_FB_OVL_MAX_W 256u
-#define A7R3_FB_OVL_MAX_H 128u
+/* Persistent bitmap overlay (e.g. waveform), max 640x320 (204800 px). `pix` is w*h RGBA4444 row-major
+ * and is copied. Safe to call from any thread; painted after each GPU present (hook must be installed)
+ * and repainted only when the native UI overwrote it. The native pixels under it are saved on the first
+ * paint and written back on hide. Updates must keep the same rect; a different rect hides the old one first. */
+#define A7R3_FB_OVL_MAX_W      640u
+#define A7R3_FB_OVL_MAX_H      320u
+#define A7R3_FB_OVL_MAX_PIXELS (A7R3_FB_OVL_MAX_W * A7R3_FB_OVL_MAX_H)
 int  a7r3_fb_overlay_set(int x, int y, int w, int h, const uint16_t *pix);   /* 0 ok, -1 busy/bad arg */
+int  a7r3_fb_overlay_set_scaled(int x, int y, int w, int h, int scale, const uint16_t *pix);
 void a7r3_fb_overlay_hide(void);
 /* Apply staged set/hide now (worker thread); needed when the UI is static and no present ioctl follows. */
 void a7r3_fb_overlay_pump(void);
+
+/* Secondary 1:1 badge overlay slot (e.g. sharpness score badge at bottom-right). */
+#define A7R3_FB_BADGE_MAX_W      160u
+#define A7R3_FB_BADGE_MAX_H      32u
+#define A7R3_FB_BADGE_MAX_PIXELS (A7R3_FB_BADGE_MAX_W * A7R3_FB_BADGE_MAX_H)
+int  a7r3_fb_badge_set(int x, int y, int w, int h, const uint16_t *pix);
+void a7r3_fb_badge_hide(void);
 
 #endif /* A7R3_FB_HEADER_H */

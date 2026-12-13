@@ -903,6 +903,15 @@ int a7r3_pb_focus_get_enabled(void)
     return g_pb_enabled;
 }
 
+int a7r3_pb_focus_get_point(int *cx, int *cy)
+{
+    if (!g_pb_installed || !g_in_still_pb || !g_focus_valid)
+        return 0;
+    if (cx) *cx = g_osd_cx;
+    if (cy) *cy = g_osd_cy;
+    return 1;
+}
+
 int a7r3_pb_focus_allow_stamp(void)
 {
     unsigned st;
@@ -919,6 +928,8 @@ int a7r3_pb_focus_allow_stamp(void)
     if (enl != 0u || mov != 0u)
         return 0;
     if (g_pb_disp_mode == 2 || g_pb_group_type == 2)
+        return 0;
+    if (a7r3_pb_wave_is_enlarged())
         return 0;
     return 1;
 }
