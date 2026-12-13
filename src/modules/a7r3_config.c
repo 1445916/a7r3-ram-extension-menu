@@ -389,6 +389,7 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("menu_touch",       0, 1,  NULL,                          a7r3_menu_touch_get_enabled,       a7r3_menu_touch_set_enabled),
     CFG_INT("frame_mask.style", 0, 2,  NULL,                          a7r3_frame_mask_get_style,         a7r3_frame_mask_set_style),
     CFG_INT("frame_mask",       0, 3,  NULL,                          a7r3_frame_mask_get_ratio,         a7r3_frame_mask_set_ratio),
+    CFG_INT("rec_frame",        0, 1,  a7r3_frame_mask_rec_frame_is_ready, a7r3_frame_mask_get_rec_frame, a7r3_frame_mask_set_rec_frame),
     CFG_INT("perf_fix",         0, 1,  a7r3_perf_fix_is_ready,        a7r3_perf_fix_get_enabled,         a7r3_perf_fix_set_enabled),
 
     /* Shutter SFX: volume & WAV before trigger mode */

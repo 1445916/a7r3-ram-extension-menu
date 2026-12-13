@@ -114,6 +114,7 @@ static void *native_tab7_worker(void *arg)
                 a7r3_menu_touch_set_enabled(0);
                 a7r3_gesture_set_enabled(0);
                 a7r3_frame_mask_set_ratio(0);
+                a7r3_frame_mask_set_rec_frame(0);
                 a7r3_lut_select(0);
 
                 a7r3_native_tab7_remove();

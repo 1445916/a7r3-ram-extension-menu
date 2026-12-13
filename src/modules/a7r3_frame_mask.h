@@ -19,6 +19,9 @@ void a7r3_frame_mask_set_ratio(int ratio);
 int  a7r3_frame_mask_get_ratio(void);
 void a7r3_frame_mask_set_style(int style);
 int  a7r3_frame_mask_get_style(void);
+int  a7r3_frame_mask_rec_frame_is_ready(void);
+void a7r3_frame_mask_set_rec_frame(int enable);
+int  a7r3_frame_mask_get_rec_frame(void);
 void a7r3_frame_mask_tick(void);
 
 #endif /* A7R3_FRAME_MASK_H */
