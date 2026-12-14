@@ -164,6 +164,8 @@ int  a7r3_input_send_key_click(unsigned key_code, unsigned hold_ms);
 int  a7r3_input_send_key_click_passthrough(unsigned key_code, unsigned hold_ms);
 int  a7r3_input_send_key_state(unsigned key_code, unsigned status);
 int  a7r3_input_send_osal_raw(unsigned qid, const void *data, unsigned size);
+int  a7r3_input_send_touch_tap(int x, int y);
+unsigned a7r3_input_last_real_touch_ms(void);
 void a7r3_input_set_touch_tap_watch(int enable);
 int  a7r3_input_poll_touch_tap(int *out_x, int *out_y);
 
