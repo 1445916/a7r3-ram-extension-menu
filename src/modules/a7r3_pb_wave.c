@@ -4,6 +4,7 @@
  *   无UI=1；信息页的 OSD 只有顶栏和底部参数/日期，上半部为空。
  * 本文件的叠加显示与翻页刷新需硬件实测。 */
 #include "a7r3_pb_wave.h"
+#include "a7r3_lv_wave.h"
 #include "a7r3_sys.h"
 #include "a7r3_fb.h"
 #include "a7r3_draw.h"
@@ -139,6 +140,10 @@ static int pb_wave_key_cb(unsigned code, unsigned status)
 
 static int pb_wave_touch_cb(int x, int y, int phase, unsigned ms)
 {
+    if (!a7r3_pb_focus_in_playback()) {
+        g_tp_grab = 0;
+        return a7r3_lv_wave_handle_touch((unsigned)phase, x, y, ms);
+    }
     if (!g_shown || g_mode == 0 || g_cover) {
         g_tp_grab = 0;
         return 0;

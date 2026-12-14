@@ -4,6 +4,7 @@
 #include "a7r3_dual_hud.h"
 #include "a7r3_pb_focus.h"
 #include "a7r3_pb_wave.h"
+#include "a7r3_lv_wave.h"
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_menu_touch.h"
 #include "a7r3_gesture.h"
@@ -61,6 +62,7 @@ static void *native_tab7_worker(void *arg)
 
     a7r3_pb_focus_install();
     a7r3_pb_wave_install();         /* 需要 fb ioctl 钩子与 pb_focus 回放状态；默认关闭，由菜单开启 */
+    a7r3_lv_wave_install();
     /* SFX first: it resolves the fsys/SD read symbols the histogram payload falls back to. */
     a7r3_shutter_sfx_install();
     a7r3_dual_hud_install();
@@ -110,6 +112,7 @@ static void *native_tab7_worker(void *arg)
                 a7r3_dual_hud_set_enabled(0);
                 a7r3_pb_focus_set_enabled(0);
                 a7r3_pb_wave_set_mode(0);
+                a7r3_lv_wave_set_mode(0);
                 a7r3_shutter_sfx_set_enabled(0);
                 a7r3_menu_touch_set_enabled(0);
                 a7r3_gesture_set_enabled(0);
@@ -141,6 +144,7 @@ static void *native_tab7_worker(void *arg)
                 a7r3_gesture_remove();
                 a7r3_menu_touch_remove();
                 a7r3_shutter_sfx_uninstall();
+                a7r3_lv_wave_remove();
                 a7r3_pb_wave_remove();
                 a7r3_pb_focus_remove();
                 a7r3_dual_hud_remove();
@@ -170,6 +174,7 @@ static void *native_tab7_worker(void *arg)
             last_wave_ms = now;
             a7r3_pb_wave_tick();
         }
+        a7r3_lv_wave_tick();
         a7r3_frame_mask_tick();
         a7r3_lut_view_tick();
         a7r3_display_cal_view_tick();

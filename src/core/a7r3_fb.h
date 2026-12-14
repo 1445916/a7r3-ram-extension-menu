@@ -102,6 +102,8 @@ int  a7r3_fb_overlay_set_scaled(int x, int y, int w, int h, int scale, const uin
 void a7r3_fb_overlay_hide(void);
 /* Apply staged set/hide now (worker thread); needed when the UI is static and no present ioctl follows. */
 void a7r3_fb_overlay_pump(void);
+int  a7r3_fb_overlay_set_fast(int x, int y, int w, int h, int scale, const uint16_t *pix);
+unsigned a7r3_fb_last_ioctl_ms(void);
 
 /* Secondary 1:1 badge overlay slot (e.g. sharpness score badge at bottom-right). */
 #define A7R3_FB_BADGE_MAX_W      160u

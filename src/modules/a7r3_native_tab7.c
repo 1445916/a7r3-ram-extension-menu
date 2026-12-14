@@ -13,6 +13,7 @@
 #include "a7r3_staple_track.h"
 #include "a7r3_wifi5g.h"
 #include "a7r3_pb_wave.h"
+#include "a7r3_lv_wave.h"
 #include "a7r3_focus_bracket.h"
 #include "a7r3_video_mod.h"
 #include "a7r3_display_cal.h"
@@ -140,7 +141,8 @@
 #define PROC_ID_EXT_EV_HOLD_KEY      0x7f48
 #define PROC_ID_EXT_REC_FRAME        0x7f49
 #define PROC_ID_EXT_VID_CHROMA       0x7f4a
-#define PROC_ID_EXT_MAX              0x7f4a
+#define PROC_ID_EXT_LV_WAVE          0x7f4b
+#define PROC_ID_EXT_MAX              0x7f4b
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -340,6 +342,12 @@
 #define STR_SYN_VID_CHROMA_T      0x7f0104c2u
 #define STR_SYN_VID_CHROMA_G      0x7f0104c3u
 #define STR_SYN_VID_CHROMA_BASE   0x7f0104c4u /* 3 items */
+#define STR_SYN_LVWAVE_T          0x7f0104d0u
+#define STR_SYN_LVWAVE_G          0x7f0104d1u
+#define STR_SYN_LVWAVE_LUMA       0x7f0104d2u
+#define STR_SYN_LVWAVE_PARADE     0x7f0104d3u
+#define STR_SYN_LVWAVE_WAVEVEC    0x7f0104d4u
+#define STR_SYN_LVWAVE_FALSECOLOR 0x7f0104d5u
 
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
 struct cmn_setting_prop_rec {
@@ -553,6 +561,7 @@ DECL_TOGGLE_ITEM(g_p4_cfg_auto, STR_SYN_CFG_AUTO_T, STR_SYN_CFG_AUTO_G, PROC_ID_
 DECL_EXEC_ITEM  (g_p4_cfg_save, STR_SYN_CFG_SAVE_T, STR_SYN_CFG_SAVE_G, PROC_ID_EXT_CFG_SAVE)
 DECL_TOGGLE_ITEM(g_p4_lexp,     STR_SYN_LEXP_T,     STR_SYN_LEXP_G,     PROC_ID_EXT_LONG_EXP)
 DECL_TOGGLE_ITEM(g_p4_pbwave,   STR_SYN_PBWAVE_T,   STR_SYN_PBWAVE_G,   PROC_ID_EXT_PB_WAVE)
+DECL_TOGGLE_ITEM(g_p4_lvwave,   STR_SYN_LVWAVE_T,   STR_SYN_LVWAVE_G,   PROC_ID_EXT_LV_WAVE)
 DECL_TOGGLE_ITEM(g_p4_wifi5g,   STR_SYN_WIFI5G_T,   STR_SYN_WIFI5G_G,   PROC_ID_EXT_WIFI5G)
 DECL_TOGGLE_ITEM(g_p4_lut_hl,   STR_SYN_LUT_HL_T,   STR_SYN_LUT_HL_G,   PROC_ID_EXT_LUT_HIGHLIGHTS)
 DECL_TOGGLE_ITEM(g_p4_lut_sh,   STR_SYN_LUT_SH_T,   STR_SYN_LUT_SH_G,   PROC_ID_EXT_LUT_SHADOWS)
@@ -654,6 +663,13 @@ DECL_OPT_REC(g_opt_pbwave_m1, STR_SYN_PBWAVE_LUMA,       STR_SYN_PBWAVE_G, 0u, 0
 DECL_OPT_REC(g_opt_pbwave_m2, STR_SYN_PBWAVE_PARADE,     STR_SYN_PBWAVE_G, 0u, 0u, 2u)
 DECL_OPT_REC(g_opt_pbwave_m3, STR_SYN_PBWAVE_WAVEVEC,    STR_SYN_PBWAVE_G, 0u, 0u, 3u)
 DECL_OPT_REC(g_opt_pbwave_m4, STR_SYN_PBWAVE_FALSECOLOR, STR_SYN_PBWAVE_G, 0u, 0u, 4u)
+
+/* Live-View scopes options (0=Off, 1=Luma, 2=Parade, 3=Wave+Vec, 4=FalseColor) */
+DECL_OPT_REC(g_opt_lvwave_m0, STR_SYN_SFX_MODE_OFF,      STR_SYN_LVWAVE_G, 0u, 0u, 0u)
+DECL_OPT_REC(g_opt_lvwave_m1, STR_SYN_LVWAVE_LUMA,       STR_SYN_LVWAVE_G, 0u, 0u, 1u)
+DECL_OPT_REC(g_opt_lvwave_m2, STR_SYN_LVWAVE_PARADE,     STR_SYN_LVWAVE_G, 0u, 0u, 2u)
+DECL_OPT_REC(g_opt_lvwave_m3, STR_SYN_LVWAVE_WAVEVEC,    STR_SYN_LVWAVE_G, 0u, 0u, 3u)
+DECL_OPT_REC(g_opt_lvwave_m4, STR_SYN_LVWAVE_FALSECOLOR, STR_SYN_LVWAVE_G, 0u, 0u, 4u)
 
 /* Live-view framing mask options (0=Off, 1=4:3, 2=1:1, 3=2.35:1) */
 DECL_OPT_REC(g_opt_mask_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_MASK_G, 0u, 0u, 0u)
@@ -850,6 +866,11 @@ static void *g_pbwave_mode_ptrs[A7R3_PB_WAVE_MODE_COUNT] = {
     &g_pbwave_mode_nodes[0], &g_pbwave_mode_nodes[1], &g_pbwave_mode_nodes[2],
     &g_pbwave_mode_nodes[3], &g_pbwave_mode_nodes[4]
 };
+static struct cmn_setting_node g_lvwave_mode_nodes[A7R3_LV_WAVE_MODE_COUNT];
+static void *g_lvwave_mode_ptrs[A7R3_LV_WAVE_MODE_COUNT] = {
+    &g_lvwave_mode_nodes[0], &g_lvwave_mode_nodes[1], &g_lvwave_mode_nodes[2],
+    &g_lvwave_mode_nodes[3], &g_lvwave_mode_nodes[4]
+};
 static struct cmn_setting_node g_pb_mode_nodes[3];
 static void *g_pb_mode_ptrs[3]   = {
     &g_pb_mode_nodes[0], &g_pb_mode_nodes[1], &g_pb_mode_nodes[2]
@@ -904,9 +925,9 @@ static struct cmn_setting_props g_lexp_opt_props[A7R3_LEXP_PRESET_COUNT];
 static struct cmn_setting_node g_lexp_opt_nodes[A7R3_LEXP_PRESET_COUNT];
 static void *g_lexp_opt_ptrs[A7R3_LEXP_PRESET_COUNT];
 
-static struct cmn_setting_node g_p4_nodes[3];
-static void *g_p4_ptrs[3] = {
-    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2]
+static struct cmn_setting_node g_p4_nodes[4];
+static void *g_p4_ptrs[4] = {
+    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2], &g_p4_nodes[3]
 };
 
 /* 相册显示增强二级菜单：相册焦点 + 波形图 */
@@ -1079,6 +1100,12 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_pbwave_mode_nodes[3], node_vptr, NULL, 0, &g_opt_pbwave_m3_props);
     zero_node(&g_pbwave_mode_nodes[4], node_vptr, NULL, 0, &g_opt_pbwave_m4_props);
 
+    zero_node(&g_lvwave_mode_nodes[0], node_vptr, NULL, 0, &g_opt_lvwave_m0_props);
+    zero_node(&g_lvwave_mode_nodes[1], node_vptr, NULL, 0, &g_opt_lvwave_m1_props);
+    zero_node(&g_lvwave_mode_nodes[2], node_vptr, NULL, 0, &g_opt_lvwave_m2_props);
+    zero_node(&g_lvwave_mode_nodes[3], node_vptr, NULL, 0, &g_opt_lvwave_m3_props);
+    zero_node(&g_lvwave_mode_nodes[4], node_vptr, NULL, 0, &g_opt_lvwave_m4_props);
+
     zero_node(&g_pb_mode_nodes[0], node_vptr, NULL, 0, &g_opt_pb_m0_props);
     zero_node(&g_pb_mode_nodes[1], node_vptr, NULL, 0, &g_opt_pb_m1_props);
     zero_node(&g_pb_mode_nodes[2], node_vptr, NULL, 0, &g_opt_pb_m2_props);
@@ -1224,10 +1251,11 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p3_nodes[4], node_vptr, g_sub_dcal_page_ptrs, 3, &g_sub_dcal_root_props);
     zero_node(&g_p3_nodes[5], node_vptr, g_staple_opt_ptrs,    2, &g_p4_staple_props);
 
-    /* Page 4: SD config persistence & Reset all */
-    zero_node(&g_p4_nodes[0], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_p4_cfg_auto_props);
-    zero_node(&g_p4_nodes[1], node_vptr, NULL,                0, &g_p4_cfg_save_props);
-    zero_node(&g_p4_nodes[2], node_vptr, NULL,                0, &g_p2_rst_props);
+    /* Page 4: Live-View Scopes, SD config persistence & Reset all */
+    zero_node(&g_p4_nodes[0], node_vptr, g_lvwave_mode_ptrs,  A7R3_LV_WAVE_MODE_COUNT, &g_p4_lvwave_props);
+    zero_node(&g_p4_nodes[1], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_p4_cfg_auto_props);
+    zero_node(&g_p4_nodes[2], node_vptr, NULL,                0, &g_p4_cfg_save_props);
+    zero_node(&g_p4_nodes[3], node_vptr, NULL,                0, &g_p2_rst_props);
 
     /* Sub-menu 4: Video high-bitrate, 1080p oversampling, Movie NR & DCV Soft */
     zero_node(&g_sub_vid_p1_nodes[0], node_vptr, g_vid_en_opt_ptrs,  2,                        &g_vid_en_props);
@@ -1317,7 +1345,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
-    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 3, &g_page4_props);
+    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 4, &g_page4_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 4, &g_tab7_props);
 }
@@ -1830,6 +1858,12 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_PBWAVE_PARADE:     return "RGB 分量图";
     case STR_SYN_PBWAVE_WAVEVEC:    return "波形 + 矢量图";
     case STR_SYN_PBWAVE_FALSECOLOR: return "伪色曝光图";
+    case STR_SYN_LVWAVE_T:          return "实时取景示波器";
+    case STR_SYN_LVWAVE_G:          return "取景画面实时叠加示波器/伪色(320x213直读)；单击小窗切换模式，双击放大/退出";
+    case STR_SYN_LVWAVE_LUMA:       return "实时亮度波形";
+    case STR_SYN_LVWAVE_PARADE:     return "实时 RGB 分量图";
+    case STR_SYN_LVWAVE_WAVEVEC:    return "实时波形 + 矢量图";
+    case STR_SYN_LVWAVE_FALSECOLOR: return "实时伪色曝光图";
     case STR_SYN_LEXP_T:       return "扩展长曝档位";
     case STR_SYN_LEXP_G:
         return a7r3_long_exp_is_ready()
@@ -2016,6 +2050,9 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_PB_WAVE:
             *out_val = a7r3_pb_wave_get_mode();
             return 1;
+        case PROC_ID_EXT_LV_WAVE:
+            *out_val = a7r3_lv_wave_get_mode();
+            return 1;
         case PROC_ID_EXT_MENU_TOUCH:
             *out_val = a7r3_menu_touch_get_enabled() ? 0 : 1;
             return 1;
@@ -2189,6 +2226,9 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             break;
         case PROC_ID_EXT_PB_WAVE:
             a7r3_pb_wave_set_mode(val);
+            break;
+        case PROC_ID_EXT_LV_WAVE:
+            a7r3_lv_wave_set_mode(val);
             break;
         case PROC_ID_EXT_MENU_TOUCH:
             a7r3_menu_touch_set_enabled(val == 0 ? 1 : 0);
@@ -2546,6 +2586,7 @@ static int mgr_exec_hook(void *mgr, int proc_id)
             a7r3_dual_hud_set_enabled(0);
             a7r3_pb_focus_set_mode(0);
             a7r3_pb_wave_set_mode(0);
+            a7r3_lv_wave_set_mode(0);
             a7r3_menu_touch_set_enabled(0);
             a7r3_frame_mask_set_ratio(0);
             a7r3_frame_mask_set_style(0);

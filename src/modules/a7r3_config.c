@@ -14,6 +14,7 @@
 #include "a7r3_menu_touch.h"
 #include "a7r3_pb_focus.h"
 #include "a7r3_pb_wave.h"
+#include "a7r3_lv_wave.h"
 #include "a7r3_perf_fix.h"
 #include "a7r3_rear_lcd60.h"
 #include "a7r3_shutter_sfx.h"
@@ -386,6 +387,7 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("dual_hud",         0, 1,  a7r3_dual_hud_has_payload,     a7r3_dual_hud_get_enabled,         a7r3_dual_hud_set_enabled),
     CFG_INT("pb_focus",         0, 2,  NULL,                          a7r3_pb_focus_get_mode,            a7r3_pb_focus_set_mode),
     CFG_INT("pb_wave",          0, A7R3_PB_WAVE_MODE_COUNT - 1, NULL, a7r3_pb_wave_get_mode, a7r3_pb_wave_set_mode),
+    CFG_INT("lv_wave",          0, A7R3_LV_WAVE_MODE_COUNT - 1, NULL, a7r3_lv_wave_get_mode, a7r3_lv_wave_set_mode),
     CFG_INT("menu_touch",       0, 1,  NULL,                          a7r3_menu_touch_get_enabled,       a7r3_menu_touch_set_enabled),
     CFG_INT("frame_mask.style", 0, 2,  NULL,                          a7r3_frame_mask_get_style,         a7r3_frame_mask_set_style),
     CFG_INT("frame_mask",       0, 3,  NULL,                          a7r3_frame_mask_get_ratio,         a7r3_frame_mask_set_ratio),
