@@ -1,11 +1,18 @@
 # Sony α7R III (ILCE-7RM3 v3.10) 原生拓展菜单（Pure-RAM）
 
+**简体中文** | [English](README_EN.md)
+
 [![Target](https://img.shields.io/badge/Target-ILCE--7RM3%20v3.10-blue.svg)]()
 [![Release](https://img.shields.io/github/v/release/Kevin2651486613/a7r3-ram-extension-menu?label=Release)](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)
 [![Mode](https://img.shields.io/badge/Mode-Pure--RAM%20(%2Ftmp__bt)-brightgreen.svg)]()
 [![Windows](https://img.shields.io/badge/Windows-One--Click%20Auto%20Driver-0078D6.svg)]()
 [![Compliance](https://img.shields.io/badge/Firmware-Zero%20Proprietary%20Assets-blue.svg)]()
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+
+> [!IMPORTANT]
+> ### 操作手册（推荐先看）
+> - **[完整版操作手册（详细版）](docs/OPERATION_MANUAL.md)** — 每个拓展功能在哪一页、怎么打开、每个选项是什么意思、变灰了怎么排查。
+> - **[小白版操作手册](docs/OPERATION_MANUAL_BEGINNER.md)** — 只讲每个功能怎么打开、怎么用，不讲原理；第一次使用推荐先看这一份。
 
 面向 **Sony α7R III（ILCE-7RM3，目标固件 v3.10）** 的纯内存（Pure-RAM）动态拓展框架与自动化工具链。通过 USB Service Mode 将纯原创自研 `.so` 注入运行中的 `im.elf` 进程内存，在相机原厂 `MENU` 顶栏原生扩展出**第 7 大类「拓展菜单」**（用户态挂钩严格仅改 `.got` 与可写虚表，可选内核/RTOS 增强 `a7r3_fl4.ko` 仅作用于运行期内存）；全程**零 Flash / NAND 写入**，相机断电重启后 100% 恢复原厂状态。
 
@@ -49,7 +56,6 @@
 | 第 1 页 | **相册显示增强** | 原生二级菜单 | 进入二级菜单设置相册回放显示增强，含下面两项；两项均已接入 `A7R3EXT\CONFIG.CFG`（键 `pb_focus` / `pb_wave`），「重置全部」会一并关闭 |
 | 第 1 页 › 相册显示增强 | **相册显示焦点位置** | 三模式选择 | 回放照片时自动解析 EXIF Sony MakerNote (`0x2027`) 并叠绘像素级无损对焦框（`关闭` / `小` / `大`）；兼容连拍组、`DISP`、放大与 `MENU` 退让 |
 | 第 1 页 › 相册显示增强 | **相册示波器** | 五档选择：`关闭` / `亮度波形` / `RGB 分量图` / `波形 + 矢量图` / `伪色曝光图`；挂载在回放 `无UI` 页之后的独立第 4 个 `DISP` 档位（无原生文字遮挡）。小窗默认 `256×128` 停靠左下角，单击循环切换类型、双击切换至原生 1:1 **`640×320`** 横向铺满放大模式（伪色为 `320×240 ×2` 精准对齐照片），再次双击退出（放大时自动隐藏焦点框）；含 `41%/70%` IRE 与 `H/L/P` 裁切统计，并在屏幕右下角独立停靠合焦清晰度评分条 `Sxx` |
-| 第 1 页 | **实时取景示波器** | 五档选择 | 在实时取景界面左下角零闪烁叠加（预 blit 8×8 Morton 块写入）实时示波器（`关闭` / `亮度波形` / `RGB 分量图` / `矢量示波器` / `伪色曝光图`）；支持**拍照模式 6 槽 DDR0 缓存（`0x00030700`）与视频模式片上 SRAM（`0x80203264`）无缝自动切换**，已接入 `A7R3EXT\CONFIG.CFG`（键 `lv_wave`） |
 | 第 1 页 | **菜单触摸控制** | 开关 | 为原生按键式界面注入纯内存触摸控制：支持 7 大类直达、标题栏翻页、行项点击、**一级/二级菜单弹窗点选自动切换并关闭**、**屏幕右下角触摸返回**、白平衡滚轮点选、**取景界面底部上滑唤出 Fn、下滑关闭 Fn**、**Fn 菜单 2×6 触摸点选（仅唤出上半屏半透明选择栏而不直接改动参数）与上半屏左右滑动连续模拟后拨轮（常规轮播项自然拖拽，曝光/闪光补偿保持直觉方向）**，以及相册滑动翻页与双指缩放 |
 | 第 1 页 | **曝光补偿波轮** | 原生二级菜单 | 进入二级菜单管理物理曝光拨盘屏蔽与按键+波轮替代调节，含下面两项；均已接入 `A7R3EXT\CONFIG.CFG`（键 `ev_shield` / `ev_hold_key`）与「重置全部」 |
 | 第 1 页 › 曝光补偿波轮 | **屏蔽物理曝光波轮** | 开关 | 拦截物理 EV 曝光补偿拨盘事件与轮询状态，防止误触改变曝光 |
@@ -66,6 +72,7 @@
 | 第 3 页 | **视频增强设置** | 原生 2 页二级菜单 | 第 1 页在原生「记录设置」追加高码率（`150M`/`200M`/`250M`）、`1080p` 超采策略（全幅 `4K` / S35 `5.2K`）、短 GOP 间隔与实验性 `H.265`（支持 `4K 30p/25p 60M` 与 `1080p 60p/50p 50M` 编码封装，需电脑播放；**如需在机内相册看到 H.265 录像文件，需同时开启「代理录制（PX）」**）；第 2 页提供 **录影降噪控制**（关闭视频时域/空间降噪）、**DCV 柔和去马赛克**（挂载减半 `/usr/sabin` 锐化表，重进摄像模式生效）、**录制红框提示**（录像期间在屏幕外圈 GPU 叠加 8 px 半透明红框，支持与画幅遮罩同时显示、按停录即刻清除）与 **色度与位深**（`4K` 与 `1080p`（含超采 `1080p`）均支持 `H.264 4:2:2 8-bit` 与 `4:2:2 10-bit(伪)`，切换后需切一次模式或分辨率重建编码通道生效） |
 | 第 3 页 | **机背屏幕校色** | 原生 3 页二级菜单 | 基于 VPH 输出端 3×3 CCM 的仅机背 LCD 校色（EVF 自动跳过）：含 **1/4 屏实时校色浮窗**（`Fn` 一键对比原厂、左右停靠、半按快门退出、`Fn/MENU/C1~C4` 长按快捷键）、6 档预设（含 `手动自定义`）、7 轴手动微调（`色温 / 色调 / 饱和度 / 色相 / 红绿蓝增益` `-10..+10`），已接入统一 SD 卡配置持久化 `A7R3EXT\CONFIG.CFG`（兼容迁移旧版 `DCAL.CFG`） |
 | 第 3 页 | **STAPLE 追踪增强** | 开关 | 纯 RAM 将拍照与视频模式锁定 AF 追焦引擎由原厂 BT 替换为 STAPLE 追踪增强（含 `.text` 补丁抗休眠恢复与视频 `StapleWork` 槽位修复） |
+| 第 4 页 | **实时取景示波器** | 五档选择 | 在实时取景界面左下角零闪烁叠加（预 blit 8×8 Morton 块写入）实时示波器（`关闭` / `亮度波形` / `RGB 分量图` / `矢量示波器` / `伪色曝光图`）；支持**拍照模式 6 槽 DDR0 缓存（`0x00030700`）与视频模式片上 SRAM（`0x80203264`）无缝自动切换**，已接入 `A7R3EXT\CONFIG.CFG`（键 `lv_wave`） |
 | 第 4 页 | **自动保存设置到卡** | 开关 | 修改拓展菜单任意参数约 `1.5 s` 后自动写入 SD 卡 `A7R3EXT\CONFIG.CFG`（开机注入后自动读取还原） |
 | 第 4 页 | **立即保存全部设置** | 执行 | 立刻将拓展菜单全部当前设置保存至 SD 卡 `A7R3EXT\CONFIG.CFG` |
 | 第 4 页 | **恢复全部默认设置** | 执行 | 一键将拓展菜单内所有增强开关、遮罩、5GHz Wi-Fi、LUT 与浮窗快捷键、包围对焦、视频、屏幕校色、扩展长曝与 STAPLE 追焦恢复为默认状态 |
@@ -273,7 +280,8 @@ python tools/export_sd_pack.py --clean
 
 ```text
 a7r3-ram-extension-menu/
-├── README.md                          # 项目主页与使用指南（本文件）
+├── README.md                          # 项目主页与使用指南（中文，默认，本文件）
+├── README_EN.md                       # Project homepage & user guide (English)
 ├── DISCLAIMER.md                      # 相机变砖免责声明、稳定性警告与合规声明（必读）
 ├── CONTRIBUTING.md                    # 二次开发、Issue 与 PR 规范（含安全红线）
 ├── CREDITS.md                         # 引用工程、外部依赖与协议完整清单
@@ -315,6 +323,8 @@ a7r3-ram-extension-menu/
 │   ├── install.sh                     # Termux 一键安装（依赖 + 汇编器自检 + inject 命令）
 │   └── termux/                        # inject / 切模式 / 部署 / LLVM 汇编垫片
 └── docs/
+    ├── OPERATION_MANUAL.md            # 完整版操作手册：拓展功能逐项说明与排查
+    ├── OPERATION_MANUAL_BEGINNER.md   # 小白版操作手册：只讲功能怎么用
     ├── ARCHITECTURE.md                # 总体架构、纯 RAM 注入与各模块实现思路
     ├── FIRMWARE_OFFSETS_V310.md       # A7R3 v3.10 互操作性地址偏移与通信协议笔记
     ├── TOOLS_AND_BUILD.md             # 工具链配置、编译约束、控制台命令与音频转码
@@ -358,6 +368,8 @@ a7r3-ram-extension-menu/
 
 ## 文档导航与参与贡献
 
+- **[完整版操作手册（详细版）(docs/OPERATION_MANUAL.md)](docs/OPERATION_MANUAL.md)**
+- **[小白版操作手册 (docs/OPERATION_MANUAL_BEGINNER.md)](docs/OPERATION_MANUAL_BEGINNER.md)**
 - **[相机变砖免责与合规声明 (DISCLAIMER.md)](DISCLAIMER.md)**
 - **[二次开发、Issue 与 PR 规范 (CONTRIBUTING.md)](CONTRIBUTING.md)**
 - **[引用工程、外部依赖与致谢 (CREDITS.md)](CREDITS.md)**
