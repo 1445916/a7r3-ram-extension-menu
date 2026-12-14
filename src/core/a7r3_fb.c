@@ -966,6 +966,7 @@ static unsigned g_panel_req_y;
 static unsigned g_panel_req_w;
 static unsigned g_panel_req_h;
 static uint16_t g_panel_req_src[PANEL_MAX_W * PANEL_MAX_H];
+static volatile int g_panel_lock;
 
 static int g_panel_on;
 static int g_panel_painted;
@@ -976,6 +977,8 @@ static unsigned g_panel_w;
 static unsigned g_panel_h;
 static uint16_t g_panel_under[PANEL_MAX_W * PANEL_MAX_H];
 static uint16_t g_panel_stage[PANEL_MAX_W * PANEL_MAX_H];
+
+static void panel_tick_sync(int force_repaint);
 
 void a7r3_fb_panel_set(int x0, int y0, int w, int h, const uint16_t *src_rgba4444)
 {
@@ -1003,6 +1006,7 @@ void a7r3_fb_panel_set(int x0, int y0, int w, int h, const uint16_t *src_rgba444
     a7r3_dsb();
     g_panel_req_seq++;
     a7r3_dsb();
+    a7r3_fb_panel_pump();
 }
 
 void a7r3_fb_panel_hide(void)
@@ -1013,6 +1017,7 @@ void a7r3_fb_panel_hide(void)
     a7r3_dsb();
     g_panel_req_seq++;
     a7r3_dsb();
+    a7r3_fb_panel_pump();
 }
 
 void a7r3_fb_panel_drop(void)
@@ -1029,17 +1034,10 @@ int a7r3_fb_panel_is_active(void)
     return g_panel_req_on || g_panel_on;
 }
 
-static int panel_pending(void)
+static int panel_has_work(void)
 {
-    if (g_panel_drop_req) {
-        g_panel_drop_req = 0;
-        g_panel_painted = 0;
-        g_panel_on = 0;
-        g_panel_applied_seq = g_panel_req_seq;
-        a7r3_dsb();
-        return 0;
-    }
-    return g_panel_req_on || g_panel_on;
+    return g_panel_drop_req || g_panel_req_on || g_panel_on ||
+           g_panel_req_seq != g_panel_applied_seq;
 }
 
 static void panel_write_linear(volatile uint16_t *surf, const uint16_t *src)
@@ -1116,9 +1114,10 @@ static void panel_restore(void)
     g_panel_on = 0;
 }
 
-static void panel_tick(void)
+static void panel_tick_locked(int force_repaint)
 {
     unsigned seq1;
+    int need_paint = force_repaint;
 
     if (g_panel_drop_req) {
         g_panel_drop_req = 0;
@@ -1160,6 +1159,7 @@ static void panel_tick(void)
                     g_panel_stage[i] = g_panel_req_src[i];
                 g_panel_on = 1;
                 g_panel_applied_seq = seq1;
+                need_paint = 1;
             }
         }
     }
@@ -1174,13 +1174,32 @@ static void panel_tick(void)
                 g_panel_under[y * g_panel_w + x] =
                     g_flip_va[(g_panel_y + y) * A7R3_FB_W + g_panel_x + x];
         g_panel_painted = 1;
+        need_paint = 1;
     }
+    if (!need_paint)
+        return;
     if (!g_panel_drop_req)
         panel_write_linear(g_flip_va, g_panel_stage);
     if (!g_panel_drop_req)
         panel_write_linear(g_flip_vb, g_panel_stage);
     if (!g_panel_drop_req)
         panel_write_morton(g_panel_stage);
+}
+
+static void panel_tick_sync(int force_repaint)
+{
+    if (!g_fb_ok)
+        return;
+    if (__sync_lock_test_and_set(&g_panel_lock, 1))
+        return;
+    panel_tick_locked(force_repaint);
+    __sync_lock_release(&g_panel_lock);
+}
+
+void a7r3_fb_panel_pump(void)
+{
+    if (g_fb_ok && panel_has_work())
+        panel_tick_sync(0);
 }
 
 /* ---- persistent bitmap overlays (waveform + secondary badge) ----
@@ -1459,7 +1478,7 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
     int pb_box = (!g_guard_active && g_pb_box_active);
 
     if (!g_fb_ok || (req & 0xff00u) != 0x8200u ||
-        (!guard && !pb_box && !toast_pending() && !panel_pending() && !ov_pending()))
+        (!guard && !pb_box && !toast_pending() && !panel_has_work() && !ov_pending()))
         return g_orig_ioctl(fd, req, arg);
 
     g_ioh_calls++;
@@ -1468,8 +1487,8 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
         g_ioh_repairs += repair_surface_bands(g_ren_va, g_pack_morton);
     rc = g_orig_ioctl(fd, req, arg);
     if (req == 0xc0048211UL || req == 0xc0048212UL) {
-        if (panel_pending())
-            panel_tick();
+        if (panel_has_work())
+            panel_tick_sync(1);
         if (toast_pending())
             toast_tick();
     }

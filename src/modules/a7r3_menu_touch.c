@@ -1302,6 +1302,19 @@ int a7r3_menu_touch_menu_open(void)
     return g_cur_setting_view != NULL;
 }
 
+int a7r3_menu_touch_fn_open(void)
+{
+    const uint8_t *fn = NULL;
+    if (!g_mt_installed || !g_menu_touch_enabled || caution_active())
+        return 0;
+    return fn_view_valid(&fn);
+}
+
+int a7r3_menu_touch_wb_open(void)
+{
+    return (g_wb_hooked && g_cur_wb_view != NULL) ? 1 : 0;
+}
+
 int a7r3_menu_touch_fn_belt_open(void)
 {
     const uint8_t *fn = NULL;

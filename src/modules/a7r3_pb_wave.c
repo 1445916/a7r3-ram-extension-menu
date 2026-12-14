@@ -116,7 +116,8 @@ static int pb_wave_key_cb(unsigned code, unsigned status)
         return 0;
     }
     if (status == 1u && g_mode != 0 && a7r3_pb_focus_in_playback() &&
-        !a7r3_pb_focus_in_group_cover() && disp_now() == DISP_NO_INFO) {
+        !a7r3_pb_focus_in_group_cover() && !a7r3_pb_focus_is_movie() &&
+        disp_now() == DISP_NO_INFO) {
         if (!g_scope_page) {
             g_scope_page = 1;
             g_up_swallow = 1;
@@ -1430,9 +1431,10 @@ void a7r3_pb_wave_tick(void)
         g_scope_page = 0;
 
     buf = pb_active_buf();
-    /* 只在：开启 + 独立示波器页(DISP_NO_INFO 后一档) + 单张回放 + 无封面 时显示；否则撤掉 */
+    /* 只在：开启 + 独立示波器页(DISP_NO_INFO 后一档) + 单张回放 + 非连拍封面 + 非视频 时显示；否则撤掉 */
     if (g_mode == 0 || !g_scope_page || g_cover || buf == NULL || dn != DISP_NO_INFO ||
-        !a7r3_pb_focus_in_playback() || a7r3_pb_focus_in_group_cover()) {
+        !a7r3_pb_focus_in_playback() || a7r3_pb_focus_in_group_cover() ||
+        a7r3_pb_focus_is_movie()) {
         wave_hide();
         return;
     }
@@ -1475,8 +1477,8 @@ void a7r3_pb_wave_tick(void)
         return;                                 /* 画面还在变（翻页/解码中），等稳定再画 */
 
     pb_render(buf, cur_mode, cur_enl);
-    if (g_cover)
-        return;                                 /* 渲染期间切到了封面 */
+    if (g_cover || a7r3_pb_focus_is_movie())
+        return;                                 /* 渲染期间切到了封面或视频 */
     if ((cur_enl || !g_shown) && a7r3_fb_pb_box_is_active())
         a7r3_fb_pb_box_hide();                  /* 放大隐藏焦点框；初次出现先撤掉焦点框再画叠加层 */
     {

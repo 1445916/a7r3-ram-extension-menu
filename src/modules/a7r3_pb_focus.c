@@ -42,6 +42,11 @@
 
 #define CB_ID_PLAY_STILL_SINGLE 0x40000022u
 #define CB_ID_READ_STILL_SINGLE 0x40000085u
+#define CB_ID_PLAY_MOVIE_START  0x40000017u
+#define CB_ID_PLAY_MOVIE_OPEN   0x40000031u
+#define CB_ID_PLAY_MOVIE_THUMB  0x40000032u
+#define CB_ID_PLAY_MOVIE_TICK0  0x4000800eu
+#define CB_ID_PLAY_MOVIE_TICK1  0x4000800fu
 #define EXIF_BUF_SIZE           0x20000u
 #define EXIF_RING_SLOTS         4u
 
@@ -111,6 +116,7 @@ static volatile int g_pb_installed;
 static volatile int g_pb_enabled;
 static volatile int g_pb_mode;
 static volatile int g_in_still_pb;
+static volatile int g_pb_is_movie;
 static volatile int g_pb_disp_mode;
 static volatile int g_pb_group_type;
 static int g_last_logged_mode = -1;
@@ -458,6 +464,8 @@ static int feacore_send_cb_hook(void *self, unsigned cb_id, void *cb_data, unsig
         unsigned s;
         int stage = 0;
 
+        g_pb_is_movie = 0;
+
         for (s = 0u; s < EXIF_RING_SLOTS; s++) {
             if (exif_va == (unsigned long)(uintptr_t)g_exif_ring[s]) {
                 is_ours = 1;
@@ -513,6 +521,17 @@ static int feacore_send_cb_hook(void *self, unsigned cb_id, void *cb_data, unsig
         g_cb_seq++;
         a7r3_dsb();
     } else if (cb_id == CB_ID_READ_STILL_SINGLE || (cb_id & 0xff000000u) == 0x40000000u) {
+        if (cb_id == CB_ID_PLAY_MOVIE_START ||
+            cb_id == CB_ID_PLAY_MOVIE_OPEN  ||
+            cb_id == CB_ID_PLAY_MOVIE_THUMB ||
+            cb_id == CB_ID_PLAY_MOVIE_TICK0 ||
+            cb_id == CB_ID_PLAY_MOVIE_TICK1) {
+            g_pb_is_movie = 1;
+            g_focus_valid = 0;
+            a7r3_dsb();
+            a7r3_fb_overlay_hide();
+            a7r3_fb_badge_hide();
+        }
         g_other_cb_id = cb_id;
         g_other_cb_len = cb_len;
         a7r3_dsb();
@@ -538,6 +557,7 @@ static int play_still_single_hook(void *self, unsigned long media,
                                   unsigned flag, void *raw_info)
 {
     g_in_still_pb = 1;
+    g_pb_is_movie = 0;
     if (g_pb_enabled && exif_buf == NULL) {
         unsigned slot = g_exif_slot_idx;
         g_exif_slot_idx = slot + 1u;
@@ -605,6 +625,7 @@ __attribute__((noinline))
 static int vspb_close_hook(void *self, unsigned a1, unsigned a2, unsigned a3)
 {
     g_in_still_pb = 0;
+    g_pb_is_movie = 0;
     g_focus_valid = 0;
     g_pb_group_type = 0;
     g_vspb_evt = 2u;
@@ -617,6 +638,7 @@ __attribute__((noinline))
 static int vspb_exit_hook(void *self)
 {
     g_in_still_pb = 0;
+    g_pb_is_movie = 0;
     g_focus_valid = 0;
     g_pb_group_type = 0;
     g_vspb_evt = 5u;
@@ -629,6 +651,7 @@ __attribute__((noinline))
 static void *vspb_dtor1_hook(void *self)
 {
     g_in_still_pb = 0;
+    g_pb_is_movie = 0;
     g_focus_valid = 0;
     g_pb_group_type = 0;
     g_vspb_evt = 3u;
@@ -641,6 +664,7 @@ __attribute__((noinline))
 static void *vspb_dtor2_hook(void *self)
 {
     g_in_still_pb = 0;
+    g_pb_is_movie = 0;
     g_focus_valid = 0;
     g_pb_group_type = 0;
     g_vspb_evt = 4u;
@@ -818,6 +842,7 @@ void a7r3_pb_focus_remove(void)
     g_pb_enabled = 0;
     g_pb_mode = 0;
     g_in_still_pb = 0;
+    g_pb_is_movie = 0;
     g_focus_valid = 0;
     a7r3_dsb();
     a7r3_fb_pb_box_hide();
@@ -916,7 +941,8 @@ int a7r3_pb_focus_allow_stamp(void)
 {
     unsigned st;
     uint8_t enl, mov;
-    if (!g_pb_installed || !g_pb_enabled || !g_in_still_pb || !g_focus_valid || !g_vu2_base)
+    if (!g_pb_installed || !g_pb_enabled || !g_in_still_pb || !g_focus_valid ||
+        g_pb_is_movie || !g_vu2_base)
         return 0;
     st  = *(const volatile unsigned *)(g_vu2_base + VU2_CUR_PB_BASE_OFF);
     enl = *(const volatile uint8_t *)(g_vu2_base + VU2_ENLARGE_OPEN_OFF);
@@ -986,6 +1012,26 @@ int a7r3_pb_focus_in_group_inside(void)
     if (!a7r3_pb_focus_in_playback())
         return 0;
     return (g_pb_group_type == 3) ? 1 : 0;
+}
+
+int a7r3_pb_focus_is_movie(void)
+{
+    return g_pb_is_movie ? 1 : 0;
+}
+
+int a7r3_pb_focus_is_liveview(void)
+{
+    unsigned st;
+    uint8_t enl, mov;
+    if (!read_pb_flags(&st, &enl, &mov))
+        return 0;
+    if ((st & VU2_PB_BASE_MASK) != 0u)
+        return 0;
+    if ((st & VU2_OVERLAY_HIDE_MASK) != 0u)
+        return 0;
+    if (enl != 0u || mov != 0u)
+        return 0;
+    return 1;
 }
 
 void a7r3_pb_focus_tick(int md3_open)

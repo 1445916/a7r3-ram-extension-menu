@@ -2,11 +2,17 @@
 #include "a7r3_input.h"
 #include "a7r3_pb_focus.h"
 #include "a7r3_menu_touch.h"
+#include "a7r3_lut_view.h"
+#include "a7r3_display_cal.h"
 #include "a7r3_sys.h"
 
 #define SWIPE_MIN_DX            80
 #define SWIPE_MAX_MS            400u
 #define SWIPE_COOLDOWN_MS       300u
+
+#define FN_OPEN_START_Y         380
+#define FN_SWIPE_MIN_DY         75
+#define FN_SWIPE_MAX_MS         450u
 
 #define PINCH_MIN_ANCHOR_PX     28
 #define PINCH_STEP_PX           42
@@ -226,6 +232,35 @@ static void fire_swipe(int dx)
     a7r3_log_hex("SDK_GESTURE_SWIPE=", (unsigned long)(dx > 0 ? 1u : 0u));
 }
 
+static void fire_vertical_swipe(int dy, int start_y)
+{
+    unsigned now = a7r3_now_ms();
+
+    if ((unsigned)(now - g_last_swipe_ms) < SWIPE_COOLDOWN_MS)
+        return;
+
+    if (dy > 0) {
+        if (!a7r3_menu_touch_fn_open())
+            return;
+        a7r3_input_drain_taps();
+        (void)a7r3_input_send_key_click_passthrough(A7R3_KEY_FN, 20u);
+        g_last_swipe_ms = now;
+        g_ges_swipes++;
+        a7r3_log_hex("SDK_GES_FN=", 0UL);
+    } else if (dy < 0) {
+        if (start_y < FN_OPEN_START_Y || !a7r3_pb_focus_is_liveview() ||
+            a7r3_menu_touch_menu_open() || a7r3_menu_touch_fn_open() ||
+            a7r3_menu_touch_wb_open() || a7r3_lut_view_is_open() ||
+            a7r3_display_cal_is_view_open())
+            return;
+        a7r3_input_drain_taps();
+        (void)a7r3_input_send_key_click_passthrough(A7R3_KEY_FN, 20u);
+        g_last_swipe_ms = now;
+        g_ges_swipes++;
+        a7r3_log_hex("SDK_GES_FN=", 1UL);
+    }
+}
+
 static int fire_pinch(int dir, int cur_dist)
 {
     unsigned now = a7r3_now_ms();
@@ -331,22 +366,40 @@ static void fire_group_tap(unsigned dur)
     a7r3_log_hex("SDK_GES_GRP_ENTER=", (unsigned long)dur);
 }
 
-static void eval_swipe(const struct a7r3_gesture_raw *ev)
+static void get_swipe_vec(const struct a7r3_gesture_raw *ev,
+                          int *out_dx, int *out_dy,
+                          int *out_adx, int *out_ady, unsigned *out_dur)
 {
     int dx = ev->x - g_start_x;
     int dy = ev->y - g_start_y;
     int adx = dx < 0 ? -dx : dx;
     int ady = dy < 0 ? -dy : dy;
-    unsigned dur = ev->ms - g_start_ms;
 
-    if (adx < SWIPE_MIN_DX && g_cur_x != g_start_x) {
+    if (adx < SWIPE_MIN_DX && ady < FN_SWIPE_MIN_DY &&
+        (g_cur_x != g_start_x || g_cur_y != g_start_y)) {
         dx = g_cur_x - g_start_x;
         dy = g_cur_y - g_start_y;
         adx = dx < 0 ? -dx : dx;
         ady = dy < 0 ? -dy : dy;
     }
+
+    *out_dx = dx;
+    *out_dy = dy;
+    *out_adx = adx;
+    *out_ady = ady;
+    *out_dur = ev->ms - g_start_ms;
+}
+
+static void eval_swipe(const struct a7r3_gesture_raw *ev)
+{
+    int dx, dy, adx, ady;
+    unsigned dur;
+
+    get_swipe_vec(ev, &dx, &dy, &adx, &ady, &dur);
     if (adx >= SWIPE_MIN_DX && adx >= 2 * ady && dur <= SWIPE_MAX_MS)
         fire_swipe(dx);
+    else if (ady >= FN_SWIPE_MIN_DY && ady >= 2 * adx && dur <= FN_SWIPE_MAX_MS)
+        fire_vertical_swipe(dy, g_start_y);
     else if (g_max_move <= TAP_MAX_MOVE_PX && adx <= TAP_MAX_MOVE_PX &&
              ady <= TAP_MAX_MOVE_PX && dur <= TAP_MAX_MS)
         fire_group_tap(dur);
@@ -380,6 +433,11 @@ void a7r3_gesture_tick(void)
                         g_fn_anchor_x = ev.x;
                         g_fn_last_step_ms = 0u;
                         g_fn_swiped = 0;
+                        g_start_x = ev.x;
+                        g_start_y = ev.y;
+                        g_cur_x = ev.x;
+                        g_cur_y = ev.y;
+                        g_start_ms = ev.ms;
                     } else {
                         g_state = GES_ONE;
                         g_one_fid = ev.fid;
@@ -400,6 +458,8 @@ void a7r3_gesture_tick(void)
                     g_state = GES_WAIT_ALL_UP;
                 } else if (ev.fid == g_fn_fid) {
                     int dx = ev.x - g_fn_anchor_x;
+                    g_cur_x = ev.x;
+                    g_cur_y = ev.y;
                     if ((dx >= FN_SWIPE_STEP_PX || dx <= -FN_SWIPE_STEP_PX) &&
                         (unsigned)(ev.ms - g_fn_last_step_ms) >= FN_SWIPE_COOLDOWN_MS) {
                         (void)a7r3_menu_touch_fn_dial_step((dx > 0) ? +1 : -1);
@@ -443,8 +503,15 @@ void a7r3_gesture_tick(void)
                     eval_swipe(&ev);
                 g_state = (active_slot_count() == 0) ? GES_IDLE : GES_WAIT_ALL_UP;
             } else if (g_state == GES_FN_SWIPE) {
-                if (g_fn_swiped)
+                if (g_fn_swiped) {
                     a7r3_input_drain_taps();
+                } else if (ev.fid == g_fn_fid) {
+                    int dx, dy, adx, ady;
+                    unsigned dur;
+                    get_swipe_vec(&ev, &dx, &dy, &adx, &ady, &dur);
+                    if (dy >= FN_SWIPE_MIN_DY && ady >= 2 * adx && dur <= FN_SWIPE_MAX_MS)
+                        fire_vertical_swipe(dy, g_start_y);
+                }
                 g_fn_swiped = 0;
                 g_state = (active_slot_count() == 0) ? GES_IDLE : GES_WAIT_ALL_UP;
             } else if (g_state == GES_PINCH) {

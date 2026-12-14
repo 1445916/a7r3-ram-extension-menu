@@ -35,6 +35,12 @@ int  a7r3_pb_focus_in_group_cover(void);
 /* Context query for gesture module: 1 = inside an expanded burst group (type == 3). */
 int  a7r3_pb_focus_in_group_inside(void);
 
+/* 1 = current playback gallery item is a movie (MP4) / movie playback active. */
+int  a7r3_pb_focus_is_movie(void);
+
+/* 1 = in live view (not in playback, enlarge, movie playback, or system overlay). */
+int  a7r3_pb_focus_is_liveview(void);
+
 /* 最近一次 PlayStillSingle 回调里的主图信息（w/h/rot 来自回调 w[2..4]，orient 为 EXIF 方向，未取到 EXIF 时为 1），
  * 返回回调序号（每次回放新图 +1）。 */
 unsigned a7r3_pb_focus_main_info(unsigned *w, unsigned *h, unsigned *rot, unsigned *orient);

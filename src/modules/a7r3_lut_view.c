@@ -21,14 +21,15 @@
 #define LV_PANEL_Y          32
 #define LV_SIDE_RIGHT_X     ((int)A7R3_FB_W - LV_PANEL_W)
 
-#define LV_ROW_LUT          0
-#define LV_ROW_STRENGTH     1
-#define LV_ROW_CONTRAST     2
-#define LV_ROW_SAT          3
-#define LV_ROW_HIGHLIGHT    4
-#define LV_ROW_SHADOW       5
-#define LV_ROW_FADE         6
-#define LV_ROW_COUNT        7
+#define LV_ROW_ENABLE       0
+#define LV_ROW_LUT          1
+#define LV_ROW_STRENGTH     2
+#define LV_ROW_CONTRAST     3
+#define LV_ROW_SAT          4
+#define LV_ROW_HIGHLIGHT    5
+#define LV_ROW_SHADOW       6
+#define LV_ROW_FADE         7
+#define LV_ROW_COUNT        8
 
 #define LONG_PRESS_MS       450u
 #define REP_DELAY_MS        320u
@@ -65,8 +66,9 @@ static int g_s1_exit = 1;
 static int g_dirty;
 
 /* Active values */
-static int g_focus;
+static int g_focus = LV_ROW_LUT;
 static int g_cur_lut;
+static int g_last_nonzero_lut = 1;
 static int g_cur_str;
 static int g_cur_con;
 static int g_cur_sat;
@@ -174,6 +176,8 @@ static int str_len_max(const char *s, int limit)
 static void read_current_lut_state(void)
 {
     g_cur_lut  = a7r3_lut_get_selected();
+    if (g_cur_lut > 0)
+        g_last_nonzero_lut = g_cur_lut;
     g_cur_str  = a7r3_lut_get_strength();
     g_cur_con  = a7r3_lut_get_contrast();
     g_cur_sat  = a7r3_lut_get_sat();
@@ -238,11 +242,11 @@ static void render_header(void)
     uint16_t pill_col;
 
     a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                          0, 0, LV_PANEL_W, 30, COL_HDR_BG);
+                          0, 0, LV_PANEL_W, 28, COL_HDR_BG);
     a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                          0, 30, LV_PANEL_W, 1, COL_BORDER);
+                          0, 28, LV_PANEL_W, 1, COL_BORDER);
 
-    draw_glyph(10, 5, &LV_GLYPH_TITLE, COL_TEXT);
+    draw_glyph(10, 4, &LV_GLYPH_TITLE, COL_TEXT);
 
     pp = append_str(pp, k_prof_names[p_idx]);
     if (g_cur_lut > 0 && !g_cur_active) {
@@ -254,7 +258,7 @@ static void render_header(void)
         pill_col = COL_DIM;
     }
     *pp = '\0';
-    draw_right_ascii(LV_PANEL_W - 10, 11, pill, pill_col, 1);
+    draw_right_ascii(LV_PANEL_W - 10, 10, pill, pill_col, 1);
 }
 
 static int sanitize_lut_ascii(const char *src, int idx, char *dst, int cap)
@@ -295,20 +299,8 @@ static int sanitize_lut_ascii(const char *src, int idx, char *dst, int cap)
     return out;
 }
 
-static void render_lut_row(void)
+static void draw_row_box(int rx, int ry, int rw, int rh, uint16_t bg, int sel)
 {
-    const int rx = 6;
-    const int ry = 35;
-    const int rw = LV_PANEL_W - 12; /* 156 */
-    const int rh = 48;
-    int sel = (g_focus == LV_ROW_LUT);
-    int total = a7r3_lut_count();
-    int max_idx = (total > 1) ? (total - 1) : 0;
-    uint16_t bg = sel ? COL_ROW_SEL : COL_ROW_BG;
-    uint16_t label_col = sel ? COL_ACCENT : COL_TEXT;
-    char idx_buf[16];
-    char *p = idx_buf;
-
     a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
                           rx, ry, rw, rh, bg);
     if (sel) {
@@ -320,8 +312,42 @@ static void render_lut_row(void)
         a7r3_draw_stroke_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
                                 rx, ry, rw, rh, 1, COL_BORDER);
     }
+}
 
-    draw_glyph(rx + 6, ry + 5, &LV_GLYPH_LUT, label_col);
+static void render_enable_row(void)
+{
+    const int rx = 6;
+    const int ry = 32;
+    const int rw = LV_PANEL_W - 12; /* 156 */
+    const int rh = 26;
+    int on = (g_cur_lut > 0);
+    int sel = (g_focus == LV_ROW_ENABLE);
+    uint16_t bg = sel ? COL_ROW_SEL : COL_ROW_BG;
+    uint16_t label_col = sel ? COL_ACCENT : COL_TEXT;
+    uint16_t val_col = on ? COL_BADGE_OK : COL_DIM;
+
+    draw_row_box(rx, ry, rw, rh, bg, sel);
+    draw_glyph(rx + 6, ry + 6, &LV_GLYPH_ENABLE, label_col);
+    draw_right_ascii(rx + rw - 8, ry + 6, on ? "ON" : "OFF", val_col, 2);
+}
+
+static void render_lut_row(void)
+{
+    const int rx = 6;
+    const int ry = 61;
+    const int rw = LV_PANEL_W - 12; /* 156 */
+    const int rh = 44;
+    int sel = (g_focus == LV_ROW_LUT);
+    int total = a7r3_lut_count();
+    int max_idx = (total > 1) ? (total - 1) : 0;
+    uint16_t bg = sel ? COL_ROW_SEL : COL_ROW_BG;
+    uint16_t label_col = sel ? COL_ACCENT : COL_TEXT;
+    char idx_buf[16];
+    char *p = idx_buf;
+
+    draw_row_box(rx, ry, rw, rh, bg, sel);
+
+    draw_glyph(rx + 6, ry + 4, &LV_GLYPH_LUT, label_col);
 
     *p++ = '<';
     *p++ = ' ';
@@ -335,18 +361,18 @@ static void render_lut_row(void)
     *p++ = ' ';
     *p++ = '>';
     *p = '\0';
-    draw_right_ascii(rx + rw - 6, ry + 10, idx_buf, sel ? COL_ACCENT : COL_DIM, 1);
+    draw_right_ascii(rx + rw - 6, ry + 9, idx_buf, sel ? COL_ACCENT : COL_DIM, 1);
 
     if (g_cur_lut <= 0) {
-        draw_glyph(rx + 6, ry + 26, &LV_GLYPH_LUT_OFF, sel ? COL_TEXT : COL_DIM);
+        draw_glyph(rx + 6, ry + 24, &LV_GLYPH_LUT_OFF, sel ? COL_TEXT : COL_DIM);
     } else {
         const char *name = a7r3_lut_get_name(g_cur_lut);
         char clean[25];
         int len = sanitize_lut_ascii(name, g_cur_lut, clean, (int)sizeof(clean));
         if (len <= 12) {
-            draw_text_ascii(rx + 6, ry + 27, clean, COL_TEXT, 2);
+            draw_text_ascii(rx + 6, ry + 24, clean, COL_TEXT, 2);
         } else {
-            draw_text_ascii(rx + 6, ry + 31, clean, COL_TEXT, 1);
+            draw_text_ascii(rx + 6, ry + 28, clean, COL_TEXT, 1);
         }
     }
 }
@@ -357,10 +383,10 @@ static void render_param_row(int row_idx, int ry, const struct lv_glyph *label,
     /* mode: 0 = strength, 1 = bipolar (0..6, center=3), 2 = fade (0..9) */
     const int rx = 6;
     const int rw = LV_PANEL_W - 12; /* 156 */
-    const int rh = 46;
+    const int rh = 42;
     const int bar_x = 10;
     const int bar_w = 148;
-    const int bar_y = ry + 30;
+    const int bar_y = ry + 27;
     const int bar_h = 8;
     int enabled = (g_cur_lut > 0);
     int sel = (enabled && g_focus == row_idx);
@@ -370,20 +396,10 @@ static void render_param_row(int row_idx, int ry, const struct lv_glyph *label,
     uint16_t fill_col = !enabled ? COL_DIS : (sel ? COL_ACCENT : COL_FILL_MUTED);
     uint16_t trk_col = !enabled ? COL_TRACK_DIS : COL_TRACK;
 
-    a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                          rx, ry, rw, rh, bg);
-    if (sel) {
-        a7r3_draw_stroke_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                                rx, ry, rw, rh, 1, COL_ACCENT);
-        a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                              rx, ry, 3, rh, COL_ACCENT);
-    } else {
-        a7r3_draw_stroke_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                                rx, ry, rw, rh, 1, COL_BORDER);
-    }
+    draw_row_box(rx, ry, rw, rh, bg, sel);
 
-    draw_glyph(10, ry + 5, label, fg_lbl);
-    draw_right_ascii(LV_PANEL_W - 10, ry + 6, val_str, fg_val, 2);
+    draw_glyph(10, ry + 4, label, fg_lbl);
+    draw_right_ascii(LV_PANEL_W - 10, ry + 5, val_str, fg_val, 2);
 
     a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
                           bar_x, bar_y, bar_w, bar_h, trk_col);
@@ -461,26 +477,27 @@ static void render_and_present(void)
     if (fad_idx < 0) fad_idx = 0;
     if (fad_idx > 9) fad_idx = 9;
 
-    if (g_cur_lut <= 0)
+    if (g_cur_lut <= 0 && g_focus > LV_ROW_LUT)
         g_focus = LV_ROW_LUT;
 
     a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
                           0, 0, LV_PANEL_W, LV_PANEL_H, COL_BG);
 
     render_header();
+    render_enable_row();
     render_lut_row();
 
-    render_param_row(LV_ROW_STRENGTH,  88,  &LV_GLYPH_STRENGTH,  k_str_labels[str_idx],  str_idx, abi, 0);
-    render_param_row(LV_ROW_CONTRAST,  138, &LV_GLYPH_CONTRAST,  k_lvl_labels[con_idx],  con_idx, abi, 1);
-    render_param_row(LV_ROW_SAT,       188, &LV_GLYPH_SAT,       k_lvl_labels[sat_idx],  sat_idx, abi, 1);
-    render_param_row(LV_ROW_HIGHLIGHT, 238, &LV_GLYPH_HIGHLIGHT, k_lvl_labels[hi_idx],   hi_idx,  abi, 1);
+    render_param_row(LV_ROW_STRENGTH,  108, &LV_GLYPH_STRENGTH,  k_str_labels[str_idx],  str_idx, abi, 0);
+    render_param_row(LV_ROW_CONTRAST,  153, &LV_GLYPH_CONTRAST,  k_lvl_labels[con_idx],  con_idx, abi, 1);
+    render_param_row(LV_ROW_SAT,       198, &LV_GLYPH_SAT,       k_lvl_labels[sat_idx],  sat_idx, abi, 1);
+    render_param_row(LV_ROW_HIGHLIGHT, 243, &LV_GLYPH_HIGHLIGHT, k_lvl_labels[hi_idx],   hi_idx,  abi, 1);
     render_param_row(LV_ROW_SHADOW,    288, &LV_GLYPH_SHADOW,    k_lvl_labels[sh_idx],   sh_idx,  abi, 1);
-    render_param_row(LV_ROW_FADE,      338, &LV_GLYPH_FADE,      k_fade_labels[fad_idx], fad_idx, abi, 2);
+    render_param_row(LV_ROW_FADE,      333, &LV_GLYPH_FADE,      k_fade_labels[fad_idx], fad_idx, abi, 2);
 
     /* Footer hint */
     a7r3_draw_fill_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
-                          0, 389, LV_PANEL_W, 1, COL_BORDER);
-    draw_glyph((LV_PANEL_W - (int)LV_GLYPH_HINT.w) >> 1, 395, &LV_GLYPH_HINT, COL_DIM);
+                          0, 384, LV_PANEL_W, 1, COL_BORDER);
+    draw_glyph((LV_PANEL_W - (int)LV_GLYPH_HINT.w) >> 1, 392, &LV_GLYPH_HINT, COL_DIM);
 
     /* Outer border & live-view side gold accent edge */
     a7r3_draw_stroke_rect_s(g_stage, LV_PANEL_W, LV_PANEL_W, LV_PANEL_H,
@@ -561,6 +578,24 @@ static void adjust_focused(int delta)
     int total, abi, max_str, nv;
 
     switch (g_focus) {
+    case LV_ROW_ENABLE:
+        (void)delta;
+        if (g_cur_lut > 0) {
+            g_last_nonzero_lut = g_cur_lut;
+            a7r3_lut_select(0);
+        } else {
+            total = a7r3_lut_count();
+            if (total <= 1)
+                return;
+            nv = g_last_nonzero_lut;
+            if (nv < 1 || nv >= total)
+                nv = 1;
+            a7r3_lut_select(nv);
+        }
+        read_current_lut_state();
+        g_dirty = 1;
+        break;
+
     case LV_ROW_LUT:
         total = a7r3_lut_count();
         if (total <= 1)
@@ -680,15 +715,19 @@ static void handle_nav_key(unsigned code)
     case A7R3_KEY_UP:
         if (g_cur_lut > 0) {
             g_focus = (g_focus <= 0) ? (LV_ROW_COUNT - 1) : (g_focus - 1);
-            g_dirty = 1;
+        } else {
+            g_focus = (g_focus == LV_ROW_ENABLE) ? LV_ROW_LUT : LV_ROW_ENABLE;
         }
+        g_dirty = 1;
         break;
 
     case A7R3_KEY_DOWN:
         if (g_cur_lut > 0) {
             g_focus = (g_focus + 1 >= LV_ROW_COUNT) ? 0 : (g_focus + 1);
-            g_dirty = 1;
+        } else {
+            g_focus = (g_focus == LV_ROW_ENABLE) ? LV_ROW_LUT : LV_ROW_ENABLE;
         }
+        g_dirty = 1;
         break;
 
     case A7R3_KEY_LEFT:
@@ -976,6 +1015,7 @@ void a7r3_lut_view_tick(void)
     if (!g_ready)
         return;
 
+    a7r3_fb_panel_pump();
     now = a7r3_now_ms();
 
     if (g_short_reinject_key != 0u) {

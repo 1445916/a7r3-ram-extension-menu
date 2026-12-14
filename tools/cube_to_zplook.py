@@ -149,6 +149,7 @@ def load_hw_cal() -> dict:
         "cc1_gain_scale": 1.0,
         "cc1_mix_scale": 1.0,
         "pnat_curves": {},
+        "pp_grid_scales": {},
         "pp_stock_coef": {
             "slog2": [-60.0, -24.0, -60.0, -24.0, 64.0, 64.0, 64.0, 64.0],
             "slog3": [-60.0, -24.0, -60.0, -24.0, 64.0, 64.0, 64.0, 64.0],
@@ -184,6 +185,11 @@ def load_hw_cal() -> dict:
                     arr = np.asarray(v, dtype=np.float64)
                     if arr.shape == (96,) and np.all(np.isfinite(arr)):
                         cfg["pnat_curves"][k] = arr
+            if isinstance(raw.get("pp_grid_scales"), dict):
+                for k, v in raw["pp_grid_scales"].items():
+                    arr = np.asarray(v, dtype=np.float64)
+                    if arr.shape == (3,) and np.all(np.isfinite(arr)) and np.all(arr > 0.05):
+                        cfg["pp_grid_scales"][k] = arr
             if isinstance(raw.get("pp_stock_coef"), dict):
                 for k, v in raw["pp_stock_coef"].items():
                     arr = np.asarray(v, dtype=np.float64)
@@ -196,6 +202,15 @@ def load_hw_cal() -> dict:
 
 
 HW_CAL = load_hw_cal()
+
+
+def get_r_grid(source: str | None = None) -> np.ndarray:
+    """Return effective 3D-grid response matrix, accounting for per-PP chroma scaling."""
+    r = HW_CAL["R_grid"]
+    if source and source in HW_CAL["pp_grid_scales"]:
+        sc = HW_CAL["pp_grid_scales"][source]
+        return r * sc[None, :]
+    return r
 
 
 def _slog3_oetf(r: np.ndarray) -> np.ndarray:
@@ -509,10 +524,17 @@ def grid_stencil(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.stack(ids, axis=1), np.stack(ws, axis=1)
 
 
-def apply_grid_from_stencil(xc: np.ndarray, ids: np.ndarray, ws: np.ndarray, grid_s7: np.ndarray) -> np.ndarray:
+def apply_grid_from_stencil(
+    xc: np.ndarray,
+    ids: np.ndarray,
+    ws: np.ndarray,
+    grid_s7: np.ndarray,
+    r_grid: np.ndarray | None = None,
+) -> np.ndarray:
     flat_g = grid_s7.reshape(405, 3)
     delta_ycc = np.sum(flat_g[ids] * ws[:, :, None], axis=1) / HW_CAL["grid_scale"]
-    return np.clip(xc + delta_ycc @ HW_CAL["R_grid"].T, 0.0, 1.0)
+    rg = HW_CAL["R_grid"] if r_grid is None else r_grid
+    return np.clip(xc + delta_ycc @ rg.T, 0.0, 1.0)
 
 
 def forward_hw(
@@ -522,6 +544,7 @@ def forward_hw(
     gamma96: np.ndarray,
     coef: np.ndarray,
     grid_s7: np.ndarray,
+    r_grid: np.ndarray | None = None,
 ) -> np.ndarray:
     xm = np.clip(x_lin @ mat.T, 0.0, 1.0)
     g_norm = gamma96 / 1023.0
@@ -530,7 +553,7 @@ def forward_hw(
     if not np.any(grid_s7):
         return xc
     ids, ws = grid_stencil(xc)
-    return apply_grid_from_stencil(xc, ids, ws, grid_s7)
+    return apply_grid_from_stencil(xc, ids, ws, grid_s7, r_grid=r_grid)
 
 
 # --------------------------------------------------------------------- Solver Helpers
@@ -627,11 +650,12 @@ def _refine_grid_oklab(
     weights: np.ndarray,
     grid_q7: np.ndarray,
     sweeps: int = 2,
+    r_grid: np.ndarray | None = None,
 ) -> np.ndarray:
     """Greedy +-1 integer coordinate refinement directly minimizing weighted OKLab squared error."""
     ids, ws = grid_stencil(xc)
     q = grid_q7.reshape(405, 3).astype(np.int32).copy()
-    pred = apply_grid_from_stencil(xc, ids, ws, q.astype(np.float64))
+    pred = apply_grid_from_stencil(xc, ids, ws, q.astype(np.float64), r_grid=r_grid)
 
     # Build node -> (sample indices, weights) inverted table
     parts_i: list[list[np.ndarray]] = [[] for _ in range(405)]
@@ -652,7 +676,7 @@ def _refine_grid_oklab(
 
     node_tbl: list[tuple[int, np.ndarray, np.ndarray, np.ndarray]] = []
     scale = HW_CAL["grid_scale"]
-    R_grid = HW_CAL["R_grid"]
+    R_grid = HW_CAL["R_grid"] if r_grid is None else r_grid
     for node in range(405):
         if not parts_i[node]:
             continue
@@ -700,6 +724,7 @@ def _optimize_matrix_coef_lm(
     base_mat_ref: np.ndarray,
     lock_gray: bool,
     max_lm_steps: int = 12,
+    r_grid: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Damped Levenberg-Marquardt on Stage 1 Matrix (6 or 9 DOF) + Stage 3 coef[8] (8 DOF) in OKLab."""
     off_idx = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
@@ -739,7 +764,7 @@ def _optimize_matrix_coef_lm(
 
     def residual(theta: np.ndarray) -> np.ndarray:
         m, c = unpack(theta)
-        pred = forward_hw(x_lin_sub, x_axis, m, gamma96, c, grid_s7)
+        pred = forward_hw(x_lin_sub, x_axis, m, gamma96, c, grid_s7, r_grid=r_grid)
         diff_lab = (srgb_to_oklab(pred) - tgt_lab_sub) * sqrt_w_sub[:, None]
         reg_m = prior_m_w * (m - base_mat_ref).ravel()
         reg_c = np.concatenate([
@@ -942,7 +967,8 @@ def fit_cube_oklab_joint(
     coef = np.array([0.0, 0.0, 0.0, 0.0, 128.0, 128.0, 128.0, 128.0], dtype=np.float64)
     grid_s7 = np.zeros((5, 9, 9, 3), dtype=np.float64)
 
-    inv_r_grid_t = np.linalg.inv(HW_CAL["R_grid"]).T
+    r_grid = get_r_grid(source)
+    inv_r_grid_t = np.linalg.inv(r_grid).T
     d2_96 = np.diff(np.eye(96), n=2, axis=0)
     D2tD2 = d2_96.T @ d2_96
     n_outer = max(1, int(iters))
@@ -957,7 +983,7 @@ def fit_cube_oklab_joint(
             xc_cur = apply_coef8(xg_all, coef)
             if np.any(grid_s7):
                 ids_c, ws_c = grid_stencil(xc_cur)
-                pred_c = apply_grid_from_stencil(xc_cur, ids_c, ws_c, grid_s7)
+                pred_c = apply_grid_from_stencil(xc_cur, ids_c, ws_c, grid_s7, r_grid=r_grid)
             else:
                 pred_c = xc_cur
             # Map desired correction d_xg back toward targets where grid doesn't saturate
@@ -993,6 +1019,7 @@ def fit_cube_oklab_joint(
             base_mat_ref=base_mat,
             lock_gray=lock_gray,
             max_lm_steps=12 if outer == 0 else 8,
+            r_grid=r_grid,
         )
 
         # Stage C: Solve 5x9x9 YCbCr 3D Grid via weighted normal eqs + bounded coordinate descent,
@@ -1012,7 +1039,7 @@ def fit_cube_oklab_joint(
         best_grid = grid_s7
         for lam in (0.04, 0.20, 0.80, 3.00):
             cand_g = _solve_bounded_grid_from_eqs(H_grid, rhs_grid, lam, cd_epochs=40)
-            pred_v = apply_grid_from_stencil(xc_val, val_ids, val_ws, cand_g)
+            pred_v = apply_grid_from_stencil(xc_val, val_ids, val_ws, cand_g, r_grid=r_grid)
             val_err = float(np.mean(np.sum((srgb_to_oklab(pred_v) - val_lab) ** 2, axis=-1)))
             if val_err < best_val_score:
                 best_val_score = val_err
@@ -1046,7 +1073,7 @@ def fit_cube_oklab_joint(
         xm_q = np.clip(train_pts @ (mat_q10 / 1024.0).T, 0.0, 1.0)
         xg_q = np.stack([np.interp(xm_q[..., c], x_axis_norm, gamma_q10 / 1023.0) for c in range(3)], axis=-1)
         xc_q = apply_coef8(xg_q, coef_q.astype(np.float64))
-        grid_q7 = _refine_grid_oklab(xc_q, tgt_lab, weights, grid_q7, sweeps=2)
+        grid_q7 = _refine_grid_oklab(xc_q, tgt_lab, weights, grid_q7, sweeps=2, r_grid=r_grid)
 
     # Holdout Evaluation (completely independent of train & val!)
     pred_test = forward_hw(
@@ -1056,6 +1083,7 @@ def fit_cube_oklab_joint(
         gamma_q10.astype(np.float64),
         coef_q.astype(np.float64),
         grid_q7.astype(np.float64),
+        r_grid=r_grid,
     )
     ok_de = np.linalg.norm(srgb_to_oklab(pred_test) - srgb_to_oklab(test_tgt), axis=-1) * 100.0
     de00 = ciede2000(pred_test, test_tgt)

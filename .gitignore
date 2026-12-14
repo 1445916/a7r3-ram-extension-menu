@@ -47,6 +47,7 @@ CLAUDE.md
 
 # Local experimental R&D probes (never mix flash/non-RAM experiments into main SDK)
 experiments/
+re_notes/
 
 # User drop-in .cube LUTs (never commit personal LUT files)
 lut_cubes/*.cube

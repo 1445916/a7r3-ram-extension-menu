@@ -904,10 +904,9 @@ static struct cmn_setting_props g_lexp_opt_props[A7R3_LEXP_PRESET_COUNT];
 static struct cmn_setting_node g_lexp_opt_nodes[A7R3_LEXP_PRESET_COUNT];
 static void *g_lexp_opt_ptrs[A7R3_LEXP_PRESET_COUNT];
 
-static struct cmn_setting_node g_p4_nodes[6];
-static void *g_p4_ptrs[6] = {
-    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2],
-    &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5]
+static struct cmn_setting_node g_p4_nodes[3];
+static void *g_p4_ptrs[3] = {
+    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2]
 };
 
 /* 相册显示增强二级菜单：相册焦点 + 波形图 */
@@ -946,8 +945,14 @@ static void *g_sub_lut_p2_ptrs[6] = {
     &g_sub_lut_p2_nodes[0], &g_sub_lut_p2_nodes[1], &g_sub_lut_p2_nodes[2],
     &g_sub_lut_p2_nodes[3], &g_sub_lut_p2_nodes[4], &g_sub_lut_p2_nodes[5]
 };
-static struct cmn_setting_node g_sub_lut_pages[2];
-static void *g_sub_lut_page_ptrs[2] = { &g_sub_lut_pages[0], &g_sub_lut_pages[1] };
+static struct cmn_setting_node g_sub_lut_p3_nodes[3];
+static void *g_sub_lut_p3_ptrs[3] = {
+    &g_sub_lut_p3_nodes[0], &g_sub_lut_p3_nodes[1], &g_sub_lut_p3_nodes[2]
+};
+static struct cmn_setting_node g_sub_lut_pages[3];
+static void *g_sub_lut_page_ptrs[3] = {
+    &g_sub_lut_pages[0], &g_sub_lut_pages[1], &g_sub_lut_pages[2]
+};
 
 static struct cmn_setting_node g_sub_sfx_nodes[5];
 static void *g_sub_sfx_ptrs[5] = {
@@ -985,9 +990,9 @@ static void *g_sub_dcal_page_ptrs[3] = {
     &g_sub_dcal_pages[0], &g_sub_dcal_pages[1], &g_sub_dcal_pages[2]
 };
 
-#define NODE_LUT_SEL   (&g_p2_nodes[3])
-#define NODE_LUT_PACK  (&g_p2_nodes[4])
-#define NODE_LUT_SCAN  (&g_p2_nodes[5])
+#define NODE_LUT_SEL   (&g_sub_lut_p1_nodes[0])
+#define NODE_LUT_PACK  (&g_sub_lut_p1_nodes[1])
+#define NODE_LUT_SCAN  (&g_sub_lut_p1_nodes[2])
 #define NODE_SFX_SEL   (&g_sub_sfx_nodes[1])
 #define NODE_SFX_SCAN  (&g_sub_sfx_nodes[4])
 
@@ -1203,29 +1208,26 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p1_nodes[4], node_vptr, g_tch_opt_ptrs,      2,                  &g_p1_tch_props);
     zero_node(&g_p1_nodes[5], node_vptr, g_sub_ev_page_ptrs,  1,                  &g_sub_ev_root_props);
 
-    /* Page 2: Core camera enhancements + LUT selection & packs */
-    zero_node(&g_p2_nodes[0], node_vptr, g_aspect43_opt_ptrs, 2,                  &g_p4_aspect43_props);
-    zero_node(&g_p2_nodes[1], node_vptr, g_bulb14_opt_ptrs,   2,                  &g_p4_bulb14_props);
+    /* Page 2: Core camera enhancements + Extended long exposure + 60fps pair */
+    zero_node(&g_p2_nodes[0], node_vptr, g_aspect43_opt_ptrs, 2,                      &g_p4_aspect43_props);
+    zero_node(&g_p2_nodes[1], node_vptr, g_bulb14_opt_ptrs,   2,                      &g_p4_bulb14_props);
     zero_node(&g_p2_nodes[2], node_vptr, g_wifi5g_opt_ptrs,   A7R3_WIFI5G_MODE_COUNT, &g_p4_wifi5g_props);
-    zero_node(&g_p2_nodes[3], node_vptr, g_lut_opt_ptrs,      A7R3_LUT_MAX_TOTAL, &g_p3_lut_sel_props);
-    zero_node(&g_p2_nodes[4], node_vptr, g_lut_pack_ptrs,     A7R3_LUT_MAX_PACKS, &g_p4_lut_pack_props);
-    zero_node(&g_p2_nodes[5], node_vptr, g_lut_scan_opt_ptrs, 2,                  &g_p3_lut_scan_props);
+    zero_node(&g_p2_nodes[3], node_vptr, g_lexp_opt_ptrs,     A7R3_LEXP_PRESET_COUNT, &g_p4_lexp_props);
+    zero_node(&g_p2_nodes[4], node_vptr, g_perf_opt_ptrs,     2,                      &g_p3_perf_props);
+    zero_node(&g_p2_nodes[5], node_vptr, g_rlcd60_opt_ptrs,   2,                      &g_p4_rlcd60_props);
 
-    /* Page 3: Native sub-menus + DisplayCal sub-menu + UI 60fps boost */
-    zero_node(&g_p3_nodes[0], node_vptr, g_sub_lut_page_ptrs,  2, &g_sub_lut_root_props);
+    /* Page 3: Native sub-menus (LUT/SFX/FocusBracket/Video/DisplayCal) + Tracking AF */
+    zero_node(&g_p3_nodes[0], node_vptr, g_sub_lut_page_ptrs,  3, &g_sub_lut_root_props);
     zero_node(&g_p3_nodes[1], node_vptr, g_sub_sfx_page_ptrs,  1, &g_sub_sfx_root_props);
     zero_node(&g_p3_nodes[2], node_vptr, g_sub_fb_page_ptrs,   1, &g_sub_fb_root_props);
     zero_node(&g_p3_nodes[3], node_vptr, g_sub_vid_page_ptrs,  2, &g_sub_vid_root_props);
     zero_node(&g_p3_nodes[4], node_vptr, g_sub_dcal_page_ptrs, 3, &g_sub_dcal_root_props);
-    zero_node(&g_p3_nodes[5], node_vptr, g_perf_opt_ptrs,      2, &g_p3_perf_props);
+    zero_node(&g_p3_nodes[5], node_vptr, g_staple_opt_ptrs,    2, &g_p4_staple_props);
 
-    /* Page 4: Extended long exposure + Tracking AF + Rear LCD 60fps + SD config + Reset all */
-    zero_node(&g_p4_nodes[0], node_vptr, g_lexp_opt_ptrs,     A7R3_LEXP_PRESET_COUNT, &g_p4_lexp_props);
-    zero_node(&g_p4_nodes[1], node_vptr, g_staple_opt_ptrs,   2,                      &g_p4_staple_props);
-    zero_node(&g_p4_nodes[2], node_vptr, g_rlcd60_opt_ptrs,   2,                      &g_p4_rlcd60_props);
-    zero_node(&g_p4_nodes[3], node_vptr, g_cfg_auto_opt_ptrs, 2,                      &g_p4_cfg_auto_props);
-    zero_node(&g_p4_nodes[4], node_vptr, NULL,                0,                      &g_p4_cfg_save_props);
-    zero_node(&g_p4_nodes[5], node_vptr, NULL,                0,                      &g_p2_rst_props);
+    /* Page 4: SD config persistence & Reset all */
+    zero_node(&g_p4_nodes[0], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_p4_cfg_auto_props);
+    zero_node(&g_p4_nodes[1], node_vptr, NULL,                0, &g_p4_cfg_save_props);
+    zero_node(&g_p4_nodes[2], node_vptr, NULL,                0, &g_p2_rst_props);
 
     /* Sub-menu 4: Video high-bitrate, 1080p oversampling, Movie NR & DCV Soft */
     zero_node(&g_sub_vid_p1_nodes[0], node_vptr, g_vid_en_opt_ptrs,  2,                        &g_vid_en_props);
@@ -1241,12 +1243,12 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_sub_vid_p2_nodes[3], node_vptr, g_vid_chroma_ptrs,    A7R3_VID_CHROMA_OPT_COUNT, &g_vid_chroma_props);
     zero_node(&g_sub_vid_pages[1],    node_vptr, g_sub_vid_p2_ptrs,    4,                         &g_subpage_props);
 
-    /* Sub-menu 1 Page 1: Live-view 1/4-screen LUT sidebar settings + Tone/PP mode */
-    zero_node(&g_sub_lut_p1_nodes[0], node_vptr, NULL,                  0,                           &g_p4_lut_open_props);
-    zero_node(&g_sub_lut_p1_nodes[1], node_vptr, g_lutview_key_ptrs,    A7R3_LUTVIEW_SHORTCUT_COUNT, &g_p4_lut_key_props);
-    zero_node(&g_sub_lut_p1_nodes[2], node_vptr, g_lutview_side_ptrs,   A7R3_LUTVIEW_SIDE_COUNT,     &g_p4_lut_side_props);
-    zero_node(&g_sub_lut_p1_nodes[3], node_vptr, g_lutview_s1_opt_ptrs, 2,                           &g_p4_lut_s1_props);
-    zero_node(&g_sub_lut_p1_nodes[4], node_vptr, g_lut_mode_ptrs,       A7R3_LUT_MODE_COUNT,         &g_sub_lut_mode_props);
+    /* Sub-menu 1 Page 1: LUT selection, packs, SD rescan, Tone/PP mode & live sidebar launch */
+    zero_node(&g_sub_lut_p1_nodes[0], node_vptr, g_lut_opt_ptrs,      A7R3_LUT_MAX_TOTAL,  &g_p3_lut_sel_props);
+    zero_node(&g_sub_lut_p1_nodes[1], node_vptr, g_lut_pack_ptrs,     A7R3_LUT_MAX_PACKS,  &g_p4_lut_pack_props);
+    zero_node(&g_sub_lut_p1_nodes[2], node_vptr, g_lut_scan_opt_ptrs, 2,                   &g_p3_lut_scan_props);
+    zero_node(&g_sub_lut_p1_nodes[3], node_vptr, g_lut_mode_ptrs,     A7R3_LUT_MODE_COUNT, &g_sub_lut_mode_props);
+    zero_node(&g_sub_lut_p1_nodes[4], node_vptr, NULL,                0,                   &g_p4_lut_open_props);
     zero_node(&g_sub_lut_pages[0], node_vptr, g_sub_lut_p1_ptrs, 5, &g_subpage_props);
 
     /* Sub-menu 1 Page 2: All 6 LUT tone/color fine-tuning parameters */
@@ -1257,6 +1259,12 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_sub_lut_p2_nodes[4], node_vptr, g_lut_sh_ptrs,   7,  &g_p4_lut_sh_props);
     zero_node(&g_sub_lut_p2_nodes[5], node_vptr, g_lut_fade_ptrs, 10, &g_p3_lut_fade_props);
     zero_node(&g_sub_lut_pages[1], node_vptr, g_sub_lut_p2_ptrs, 6, &g_subpage_props);
+
+    /* Sub-menu 1 Page 3: Live-view 1/4-screen LUT sidebar settings */
+    zero_node(&g_sub_lut_p3_nodes[0], node_vptr, g_lutview_key_ptrs,    A7R3_LUTVIEW_SHORTCUT_COUNT, &g_p4_lut_key_props);
+    zero_node(&g_sub_lut_p3_nodes[1], node_vptr, g_lutview_side_ptrs,   A7R3_LUTVIEW_SIDE_COUNT,     &g_p4_lut_side_props);
+    zero_node(&g_sub_lut_p3_nodes[2], node_vptr, g_lutview_s1_opt_ptrs, 2,                           &g_p4_lut_s1_props);
+    zero_node(&g_sub_lut_pages[2], node_vptr, g_sub_lut_p3_ptrs, 3, &g_subpage_props);
 
     /* Sub-menu 2: Custom shutter SFX settings */
     zero_node(&g_sub_sfx_nodes[0], node_vptr, g_sfx_mode_ptrs,     4,                  &g_p1_sfx_props);
@@ -1309,7 +1317,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
-    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 6, &g_page4_props);
+    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 3, &g_page4_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 4, &g_tab7_props);
 }
@@ -1635,9 +1643,9 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_LUT_PACK_T:  return "切换 LUT 包";
     case STR_SYN_LUT_PACK_G:
         return a7r3_lut_is_ready() ? "在 SD 卡 /LUT/、/ZVC/ 或内置多个滤镜包之间即时切换" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
-    case STR_SYN_LUT_SUB_T:   return "LUT 参数与浮窗";
+    case STR_SYN_LUT_SUB_T:   return "自定义 LUT 设置";
     case STR_SYN_LUT_SUB_G:
-        return a7r3_lut_is_ready() ? "进入二级菜单打开 1/4 屏实时 LUT 浮窗并微调 6 项色调参数" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_is_ready() ? "进入二级菜单选择 LUT 风格与风格包、微调色调参数并配置实时浮窗" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_SFX_SUB_T:   return "快门音效设置";
     case STR_SYN_SFX_SUB_G:   return "进入二级菜单设置自定义快门音开关、音效选择、音量、试听与扫描";
     case STR_SYN_BULB14_T:    return "B门 14-bit RAW";
@@ -1702,7 +1710,7 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_VID_CHROMA_T: return "色度与位深";
     case STR_SYN_VID_CHROMA_G:
         return a7r3_video_mod_is_ready()
-            ? "仅 1080p 生效：H.264 4:2:2 8-bit 或伪 10-bit 编码（4K 自动回退原厂 4:2:0 8-bit；需开启视频增强）"
+            ? "4K / 1080p 均生效：H.264 4:2:2 8-bit 或伪 10-bit 编码（切换后需切一次模式或分辨率生效；需开启视频增强）"
             : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_VID_NR_T:    return "录影降噪控制";
     case STR_SYN_VID_NR_G:

@@ -14,6 +14,7 @@
 #define GAMMA_CAVE_VA   0x63db7984u
 #define VID_ENC_VA      0x639e1a4cu
 #define VID_CFG_VA      0x639e2608u
+#define VID_CCH_VA      0x639cc1bcu
 #define VID_DM_PAL_VA   0x639284acu
 #define VID_DM_NTSC_VA  0x63928580u
 #define VID_DM_24P_VA   0x63d2b88au
@@ -76,6 +77,7 @@ extern void grid_adapter_entry(uint8_t *dest, const uint8_t *compact);
 extern int a7r3_backup_read_entry(uint32_t id, void *out_buf);
 extern int video_enc_param_entry(uint8_t *enc_obj, uint8_t *start_param);
 extern int video_cfg_param_entry(uint8_t *enc_obj, const uint8_t *cfg_in);
+extern int video_cch_entry(void *ch_ctx, uint8_t *param, uint32_t mode);
 extern volatile uint32_t a7r3_hevc_active;
 extern uint32_t video_dm_pal_entry(uint32_t is_apsc, uint32_t r1, uint32_t r2,
                                    uint32_t movie_size, uint32_t arg4);
@@ -90,6 +92,8 @@ extern volatile uint32_t a7r3_vid_enc_hits;
 extern volatile uint32_t a7r3_vid_enc_applied;
 extern volatile uint32_t a7r3_vid_last_stype;
 extern volatile uint32_t a7r3_vid_last_w;
+extern volatile uint32_t a7r3_vid_big_info[6];
+extern volatile uint32_t a7r3_vid_cch_info[6];
 extern volatile uint32_t a7r3_vid_last_h;
 extern volatile uint32_t a7r3_vid_last_orig_nal;
 extern volatile uint32_t a7r3_vid_last_new_nal;
@@ -128,6 +132,7 @@ static volatile int video_hooks_state = -1;
 static volatile int vid_nr_hooks_state = -1;
 static unsigned char vid_enc_patch[12];
 static unsigned char vid_cfg_patch[12];
+static unsigned char vid_cch_patch[12];
 static unsigned char vid_dm_pal_patch[12];
 static unsigned char vid_dm_ntsc_patch[12];
 static unsigned char vid_dm_24p_patch[12];
@@ -142,6 +147,9 @@ static const unsigned char vid_enc_orig[12] = {
 };
 static const unsigned char vid_cfg_orig[12] = {
     0x2d, 0xe9, 0xf0, 0x43, 0x04, 0x46, 0x00, 0xf5, 0xdc, 0x60, 0x89, 0xb0
+};
+static const unsigned char vid_cch_orig[12] = {
+    0x2d, 0xe9, 0xf0, 0x4f, 0x0d, 0x46, 0x8d, 0xb0, 0x92, 0x46, 0x48, 0x69
 };
 static const unsigned char vid_dm_pal_orig[12] = {
     0xf8, 0xb5, 0x0d, 0x46, 0x31, 0x4c, 0x16, 0x46, 0x06, 0x9f, 0x7c, 0x44
@@ -526,6 +534,8 @@ static void flush_video_caches(void)
     flush_line(VID_ENC_VA + 11u);
     flush_line(VID_CFG_VA);
     flush_line(VID_CFG_VA + 11u);
+    flush_line(VID_CCH_VA);
+    flush_line(VID_CCH_VA + 11u);
     flush_line(VID_DM_PAL_VA);
     flush_line(VID_DM_PAL_VA + 11u);
     flush_line(VID_DM_NTSC_VA);
@@ -539,19 +549,19 @@ static void flush_video_caches(void)
 
 static int video_probe_live(void)
 {
-    static const uintptr_t addrs[5] = {
-        VID_ENC_VA, VID_CFG_VA, VID_DM_PAL_VA, VID_DM_NTSC_VA, VID_DM_24P_VA
+    static const uintptr_t addrs[6] = {
+        VID_ENC_VA, VID_CFG_VA, VID_CCH_VA, VID_DM_PAL_VA, VID_DM_NTSC_VA, VID_DM_24P_VA
     };
-    const unsigned char *const origs[5] = {
-        vid_enc_orig, vid_cfg_orig, vid_dm_pal_orig, vid_dm_ntsc_orig, vid_dm_24p_orig
+    const unsigned char *const origs[6] = {
+        vid_enc_orig, vid_cfg_orig, vid_cch_orig, vid_dm_pal_orig, vid_dm_ntsc_orig, vid_dm_24p_orig
     };
-    const unsigned char *const patches[5] = {
-        vid_enc_patch, vid_cfg_patch, vid_dm_pal_patch, vid_dm_ntsc_patch, vid_dm_24p_patch
+    const unsigned char *const patches[6] = {
+        vid_enc_patch, vid_cfg_patch, vid_cch_patch, vid_dm_pal_patch, vid_dm_ntsc_patch, vid_dm_24p_patch
     };
     int seen_orig = 0, seen_patch = 0;
     unsigned int i;
 
-    for (i = 0u; i < 5u; i++) {
+    for (i = 0u; i < 6u; i++) {
         const unsigned char *live = (const unsigned char *)addrs[i];
         if (bytes_equal(live, origs[i], 12u))
             seen_orig++;
@@ -560,9 +570,9 @@ static int video_probe_live(void)
         else
             return -1;
     }
-    if (seen_patch == 5)
+    if (seen_patch == 6)
         return 1;
-    if (seen_orig == 5)
+    if (seen_orig == 6)
         return 0;
     return -1;
 }
@@ -570,14 +580,14 @@ static int video_probe_live(void)
 static int do_video_toggle(void *arg)
 {
     int want_hook = *(const int *)arg;
-    static const uintptr_t addrs[5] = {
-        VID_ENC_VA, VID_CFG_VA, VID_DM_PAL_VA, VID_DM_NTSC_VA, VID_DM_24P_VA
+    static const uintptr_t addrs[6] = {
+        VID_ENC_VA, VID_CFG_VA, VID_CCH_VA, VID_DM_PAL_VA, VID_DM_NTSC_VA, VID_DM_24P_VA
     };
-    const unsigned char *const origs[5] = {
-        vid_enc_orig, vid_cfg_orig, vid_dm_pal_orig, vid_dm_ntsc_orig, vid_dm_24p_orig
+    const unsigned char *const origs[6] = {
+        vid_enc_orig, vid_cfg_orig, vid_cch_orig, vid_dm_pal_orig, vid_dm_ntsc_orig, vid_dm_24p_orig
     };
-    const unsigned char *const patches[5] = {
-        vid_enc_patch, vid_cfg_patch, vid_dm_pal_patch, vid_dm_ntsc_patch, vid_dm_24p_patch
+    const unsigned char *const patches[6] = {
+        vid_enc_patch, vid_cfg_patch, vid_cch_patch, vid_dm_pal_patch, vid_dm_ntsc_patch, vid_dm_24p_patch
     };
     int cur = video_probe_live();
     unsigned int i, j;
@@ -587,7 +597,7 @@ static int do_video_toggle(void *arg)
     if (cur == want_hook)
         return 0;
 
-    for (i = 0u; i < 5u; i++) {
+    for (i = 0u; i < 6u; i++) {
         volatile unsigned char *dst = (volatile unsigned char *)addrs[i];
         const unsigned char *src = want_hook ? patches[i] : origs[i];
         const unsigned char *rbk = want_hook ? origs[i] : patches[i];
@@ -949,6 +959,18 @@ static long control(unsigned int fd, const void *buf, unsigned long count)
                    a7r3_vid_last_dm_kind, a7r3_vid_last_dm_msize,
                    a7r3_vid_last_dm_orig, a7r3_vid_last_dm_new);
         }
+        if (a7r3_vid_big_info[5]) {
+            printk("a7r3_fl4: vid_big stype=%u %ux%u origprof=%u prof=%08x n=%u\n",
+                   a7r3_vid_big_info[0], a7r3_vid_big_info[1], a7r3_vid_big_info[2],
+                   a7r3_vid_big_info[3], a7r3_vid_big_info[4], a7r3_vid_big_info[5]);
+        }
+        if (a7r3_vid_cch_info[5]) {
+            printk("a7r3_fl4: vid_cch %ux%u meta=%08x ebc=%04x frm=%08x nc=%02x ret=%02x n=%u\n",
+                   a7r3_vid_cch_info[0] >> 16, a7r3_vid_cch_info[0] & 0xffffu,
+                   a7r3_vid_cch_info[1], a7r3_vid_cch_info[2],
+                   a7r3_vid_cch_info[3], a7r3_vid_cch_info[4] & 0xffu,
+                   (a7r3_vid_cch_info[4] >> 8) & 0xffu, a7r3_vid_cch_info[5]);
+        }
         if (a7r3_obs_preview_ok) {
             printk("a7r3_fl4: pseg=%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
                    a7r3_obs_preview_seg[0], a7r3_obs_preview_seg[1], a7r3_obs_preview_seg[2],
@@ -1086,6 +1108,7 @@ static void build_all_patches(void)
     build_movwt_jump(backup_read_patch, (uint32_t)(uintptr_t)&a7r3_backup_read_entry, 0);
     build_movwt_jump(vid_enc_patch, (uint32_t)(uintptr_t)&video_enc_param_entry, 0);
     build_movwt_jump(vid_cfg_patch, (uint32_t)(uintptr_t)&video_cfg_param_entry, 0);
+    build_movwt_jump(vid_cch_patch, (uint32_t)(uintptr_t)&video_cch_entry, 0);
     build_movwt_jump(vid_dm_pal_patch, (uint32_t)(uintptr_t)&video_dm_pal_entry, 0);
     build_movwt_jump(vid_dm_ntsc_patch, (uint32_t)(uintptr_t)&video_dm_ntsc_entry, 0);
     build_movwt_jump(vid_dm_24p_patch, (uint32_t)(uintptr_t)&video_dm_24p_entry, 0);

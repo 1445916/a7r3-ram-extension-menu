@@ -88,6 +88,7 @@ void a7r3_fb_panel_set(int x0, int y0, int w, int h, const uint16_t *src_rgba444
 void a7r3_fb_panel_hide(void);
 void a7r3_fb_panel_drop(void);
 int  a7r3_fb_panel_is_active(void);
+void a7r3_fb_panel_pump(void);
 
 /* Persistent bitmap overlay (e.g. waveform), max 640x320 (204800 px). `pix` is w*h RGBA4444 row-major
  * and is copied. Safe to call from any thread; painted after each GPU present (hook must be installed)

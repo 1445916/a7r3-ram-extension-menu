@@ -22,6 +22,7 @@ FONT_REG = Path(r"C:\Windows\Fonts\msyh.ttc")
 # (c_ident, text, font_path, px_size)
 GLYPHS = [
     ("LV_GLYPH_TITLE",      "实时 LUT",          FONT_BOLD, 16),
+    ("LV_GLYPH_ENABLE",     "开关",              FONT_REG,  13),
     ("LV_GLYPH_LUT",        "风格",              FONT_REG,  13),
     ("LV_GLYPH_LUT_OFF",    "关闭 LUT",          FONT_REG,  13),
     ("LV_GLYPH_STRENGTH",   "强度",              FONT_REG,  13),
