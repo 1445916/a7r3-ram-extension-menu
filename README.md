@@ -28,9 +28,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 当前版本 | [`v3.2`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/v3.2)（[全部 Releases](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)；内置产物与源码同步：**5 模式原生 640×320 回放示波器套件 + 右下角合焦清晰度评分**、**4K/1080p H.264 8-bit/伪 10-bit 4:2:2**、**录制红框提示**、**EV 拨盘屏蔽与长按按键+任意波轮替代**、**5GHz SDIO 双向聚合与高清无线图传**、**视频降噪关闭/DCV 柔和**、**机背屏 60fps 实时取景** 与 **PP7/PP8/PP10 原厂 CC1 `scoef[8]` 硬件校准**） |
-| 随仓库内置 `.so` | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`440,780 bytes`，纯原创零 Sony 固件字节，开箱即用且兼容固化入口 SD 自加载） |
-| `.so` SHA-256 | `6efe755ccee1f8509ffecba000ce2590866827c45cdba1b8088cb7337f571f5a` |
+| 当前版本 | [`v3.2`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/v3.2)（[全部 Releases](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)；内置产物与源码同步：**实时取景示波器（拍照 6 槽 DDR0 + 视频片上 SRAM 自动切换，无闪烁 Morton 叠加）**、**5 模式原生 640×320 回放示波器套件 + 右下角合焦清晰度评分**、**4K/1080p H.264 8-bit/伪 10-bit 4:2:2**、**录制红框提示**、**EV 拨盘屏蔽与长按按键+任意波轮替代**、**5GHz SDIO 双向聚合与高清无线图传**、**视频降噪关闭/DCV 柔和**、**机背屏 60fps 实时取景** 与 **PP7/PP8/PP10 原厂 CC1 `scoef[8]` 硬件校准**） |
+| 随仓库内置 `.so` | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`466,772 bytes`，纯原创零 Sony 固件字节，开箱即用且兼容固化入口 SD 自加载） |
+| `.so` SHA-256 | `c5ec0278edc3a73cd442a5e92f3e99ed19fec914869769ce77c84c2443a66567` |
 | 随仓库内置 LUT `.ko` | [`prebuilt/a7r3_fl4.ko`](prebuilt/a7r3_fl4.ko)（`40,800 bytes`，`bbeb3689...2d08cf2`）与 [`prebuilt/a7r3_lut_probe.ko`](prebuilt/a7r3_lut_probe.ko)（`6,380 bytes`，`3346b620...c4f147`） |
 | 随仓库内置 LUT 风格包 | [`prebuilt/default-18.bin`](prebuilt/default-18.bin)（`38,832 bytes`，18 组风格开箱即用，`10324993...13484f`，MIT）与 [`prebuilt/a7r3-log-rec709.zplook`](prebuilt/a7r3-log-rec709.zplook)（`18,256 bytes`，7 组 S-Log2/S-Log3/HLG 直出 Rec.709 还原包，`3a812315...3b9eaa`） |
 | 独立 Release 镜像 | [`demo_native_tab7_ram.so`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest/download/demo_native_tab7_ram.so)（仅当删空 `prebuilt/` 且无本地 `build/` 时兜底拉取） |
@@ -49,6 +49,7 @@
 | 第 1 页 | **相册显示增强** | 原生二级菜单 | 进入二级菜单设置相册回放显示增强，含下面两项；两项均已接入 `A7R3EXT\CONFIG.CFG`（键 `pb_focus` / `pb_wave`），「重置全部」会一并关闭 |
 | 第 1 页 › 相册显示增强 | **相册显示焦点位置** | 三模式选择 | 回放照片时自动解析 EXIF Sony MakerNote (`0x2027`) 并叠绘像素级无损对焦框（`关闭` / `小` / `大`）；兼容连拍组、`DISP`、放大与 `MENU` 退让 |
 | 第 1 页 › 相册显示增强 | **相册示波器** | 五档选择：`关闭` / `亮度波形` / `RGB 分量图` / `波形 + 矢量图` / `伪色曝光图`；挂载在回放 `无UI` 页之后的独立第 4 个 `DISP` 档位（无原生文字遮挡）。小窗默认 `256×128` 停靠左下角，单击循环切换类型、双击切换至原生 1:1 **`640×320`** 横向铺满放大模式（伪色为 `320×240 ×2` 精准对齐照片），再次双击退出（放大时自动隐藏焦点框）；含 `41%/70%` IRE 与 `H/L/P` 裁切统计，并在屏幕右下角独立停靠合焦清晰度评分条 `Sxx` |
+| 第 1 页 | **实时取景示波器** | 五档选择 | 在实时取景界面左下角零闪烁叠加（预 blit 8×8 Morton 块写入）实时示波器（`关闭` / `亮度波形` / `RGB 分量图` / `矢量示波器` / `伪色曝光图`）；支持**拍照模式 6 槽 DDR0 缓存（`0x00030700`）与视频模式片上 SRAM（`0x80203264`）无缝自动切换**，已接入 `A7R3EXT\CONFIG.CFG`（键 `lv_wave`） |
 | 第 1 页 | **菜单触摸控制** | 开关 | 为原生按键式界面注入纯内存触摸控制：支持 7 大类直达、标题栏翻页、行项点击、**一级/二级菜单弹窗点选自动切换并关闭**、**屏幕右下角触摸返回**、白平衡滚轮点选、**取景界面底部上滑唤出 Fn、下滑关闭 Fn**、**Fn 菜单 2×6 触摸点选（仅唤出上半屏半透明选择栏而不直接改动参数）与上半屏左右滑动连续模拟后拨轮（常规轮播项自然拖拽，曝光/闪光补偿保持直觉方向）**，以及相册滑动翻页与双指缩放 |
 | 第 1 页 | **曝光补偿波轮** | 原生二级菜单 | 进入二级菜单管理物理曝光拨盘屏蔽与按键+波轮替代调节，含下面两项；均已接入 `A7R3EXT\CONFIG.CFG`（键 `ev_shield` / `ev_hold_key`）与「重置全部」 |
 | 第 1 页 › 曝光补偿波轮 | **屏蔽物理曝光波轮** | 开关 | 拦截物理 EV 曝光补偿拨盘事件与轮询状态，防止误触改变曝光 |
@@ -91,6 +92,7 @@
 - 水平仪与直方图同显：[`src/modules/a7r3_dual_hud.c`](src/modules/a7r3_dual_hud.c) —— 运行时优先从 `/tmp_bt/dual_hud_payload.bin` 读取载荷，缺失时回退至 SD 卡 `A7R3EXT\DUALHUD.BIN`，加载前执行 `DHUD` 魔数、`2380` 长度与 FNV-1a-32 校验，失败即降级透传；**编译出的 `.so` 本身含零字节 Sony 布局数据**
 - 回放对焦点显示：[`src/modules/a7r3_pb_focus.c`](src/modules/a7r3_pb_focus.c)
 - 回放 5 模式示波器套件与清晰度评分（独立 `DISP` 页、读取回放缓冲环、原生 `640×320` + 独立右下角角标叠加层、触控单击/双击交互，细节见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 第 7.1 节）：[`src/modules/a7r3_pb_wave.c`](src/modules/a7r3_pb_wave.c) / [`src/modules/a7r3_pb_wave.h`](src/modules/a7r3_pb_wave.h)
+- 实时取景 5 模式示波器（拍照 DDR0 6 槽 `0x00030700` + 视频片上 SRAM `0x80203264` 自动切换与无闪烁 Morton 叠加）：[`src/modules/a7r3_lv_wave.c`](src/modules/a7r3_lv_wave.c) / [`src/modules/a7r3_lv_wave.h`](src/modules/a7r3_lv_wave.h)
 - 电子快门自定义音效与 SD 卡读写通道：[`src/modules/a7r3_shutter_sfx.c`](src/modules/a7r3_shutter_sfx.c)
 - 底层系统调用、显存采样、Toast/侧边浮窗合成、绘制与输入钩子：[`src/core/`](src/core/)
 - 曝光补偿波轮屏蔽与长按按键+任意波轮调 EV：[`src/modules/a7r3_ev_dial.c`](src/modules/a7r3_ev_dial.c) / [`src/modules/a7r3_ev_dial.h`](src/modules/a7r3_ev_dial.h)
