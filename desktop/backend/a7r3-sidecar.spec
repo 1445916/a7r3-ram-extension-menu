@@ -1,9 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
+import ctypes.util
 import os
 from PyInstaller.utils.hooks import collect_all
 
 datas = []
-binaries = []
+_libusb0 = os.environ.get('A7R3_LIBUSB0_DLL') or ctypes.util.find_library('libusb0')
+binaries = [(_libusb0, '.')] if _libusb0 and os.path.isfile(_libusb0) else []
 hiddenimports = ['deploy_ram', 'build_addon', 'build_lut_kmod', 'win_usb_driver', 'env_config', 'gen_dual_hud_payload', 'gen_md3_assets', 'cube_to_zplook', 'ram_loader.build_mem_writer', 'ram_loader.build_show_hex', 'ram_loader.build_ram_tools', 'ram_loader.terminal_shell']
 tmp_ret = collect_all('usb')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
