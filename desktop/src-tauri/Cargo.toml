@@ -1,0 +1,15 @@
+[package]
+name = "a7r3-desktop"
+version = "0.1.0"
+description = "A7R3 pure-RAM extension menu desktop console (Tauri shell + Python sidecar)"
+authors = ["Kevin2651486613"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
