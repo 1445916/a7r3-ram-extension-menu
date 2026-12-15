@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "A7R3 Extension Tool",
+  "version": "0.1.0",
+  "identifier": "com.kevin2651486613.a7r3tool",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "A7R3 拓展工具",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 640,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../bundle-resources/backend/": "backend/",
+      "../bundle-resources/tools/": "tools/",
+      "../bundle-resources/prebuilt/": "prebuilt/",
+      "../bundle-resources/src/": "src/",
+      "../bundle-resources/docs/": "docs/",
+      "../bundle-resources/lut_cubes/": "lut_cubes/",
+      "../bundle-resources/build/": "build/",
+      "../bundle-resources/requirements.txt": "requirements.txt",
+      "../bundle-resources/.env.example": ".env.example"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
+    }
+  }
+}

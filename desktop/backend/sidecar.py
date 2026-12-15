@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""A7R3 desktop sidecar.
+
+Protocol: newline-delimited JSON on stdin/stdout.
+  request : {"id": 1, "method": "check_env", "params": {}}
+  response: {"id": 1, "type": "response", "ok": true, "result": {...}}
+  event   : {"type": "event", "event": "log", "data": {"line": "..."}}
+            {"type": "event", "event": "step", "data": {"index": 0, "status": "done"}}
+
+stdout is reserved for protocol messages only; all human-readable logging
+from child processes is forwarded as "log" events.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import math
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import wave
+
+EXPECTED_SO_SHA256 = "c5ec0278edc3a73cd442a5e92f3e99ed19fec914869769ce77c84c2443a66567"
+DEMO_STEPS = [
+    "Request admin rights & install missing Python packages",
+    "Verify bundled prebuilt plugin",
+    "Temporarily install USB driver",
+    "Enter camera Service Mode",
+    "Generate dual-HUD runtime payload",
+    "Inject plugin into im.elf & verify hooks",
+    "Restore native Windows USBSTOR driver",
+]
+
+_write_lock = threading.Lock()
+
+
+def send(obj):
+    line = json.dumps(obj, ensure_ascii=False)
+    with _write_lock:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+
+
+def emit(event, data):
+    send({"type": "event", "event": event, "data": data})
+
+
+def log(line, step=None):
+    emit("log", {"line": line.rstrip(), "step": step})
+
+
+def step(index, status):
+    emit("step", {"index": index, "status": status})
+
+
+TARGET_IDS = {"std": 0, "slog2": 1, "slog3": 2, "hlg": 3}
+SFX_TARGET_RATE = 24000
+SFX_CAMERA_MAX_SEC = 1.30  # camera encoder hard cap is ~1.32 s at 24 kHz
+
+
+def detect_source_from_path(cube_path: pathlib.Path, root_dir: pathlib.Path | None = None) -> str:
+    """Mirror tools/cube_to_zplook.py: subfolder name first, then filename."""
+    candidates: list[str] = []
+    if root_dir is not None:
+        try:
+            for part in cube_path.relative_to(root_dir).parent.parts:
+                low = part.strip().lower()
+                if low in TARGET_IDS:
+                    return low
+                candidates.append(low)
+        except ValueError:
+            pass
+    candidates.append(cube_path.stem.lower())
+    for text in candidates:
+        if re.search(r"s[-_]?log[-_]?3", text) or re.search(r"(?:^|[^a-z0-9])sl3(?:$|[^a-z0-9])", text) or "sl3sg3" in text:
+            return "slog3"
+        if re.search(r"s[-_]?log[-_]?2", text) or re.search(r"(?:^|[^a-z0-9])sl2(?:$|[^a-z0-9])", text) or "sl2sg3" in text:
+            return "slog2"
+        if re.search(r"(?:^|[^a-z0-9])hlg(?:$|[^a-z0-9])", text) or "hlg" in text:
+            return "hlg"
+    return "std"
+
+
+def parse_wav_file(path: pathlib.Path):
+    """Decode a PCM/float WAV file to (mono float samples, sample_rate, info)."""
+    raw = path.read_bytes()
+    if len(raw) < 44 or raw[0:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        raise ValueError("not a RIFF/WAVE file")
+    fmt = None
+    data = None
+    pos = 12
+    while pos + 8 <= len(raw):
+        cid = raw[pos:pos + 4]
+        csz = struct.unpack_from("<I", raw, pos + 4)[0]
+        body = pos + 8
+        if body + csz > len(raw):
+            csz = len(raw) - body
+        if cid == b"fmt " and csz >= 16:
+            audio_fmt, channels, rate, _byte_rate, _block, bits = struct.unpack_from("<HHIIHH", raw, body)
+            if audio_fmt == 0xFFFE and csz >= 26:
+                audio_fmt = struct.unpack_from("<H", raw, body + 24)[0]
+            fmt = (audio_fmt, channels, rate, bits)
+        elif cid == b"data":
+            data = raw[body:body + csz]
+            break
+        pos = body + csz + (csz & 1)
+    if fmt is None or data is None:
+        raise ValueError("WAV missing fmt/data chunk")
+    audio_fmt, channels, rate, bits = fmt
+    if channels < 1:
+        raise ValueError("WAV has no channels")
+    if audio_fmt == 1:  # PCM int
+        if bits == 8:
+            vals = [(b - 128) / 128.0 for b in data]
+            frame = channels
+        elif bits == 16:
+            n = len(data) // 2
+            vals = [v / 32768.0 for v in struct.unpack(f"<{n}h", data[:n * 2])]
+            frame = channels
+        elif bits == 24:
+            vals = []
+            for i in range(0, len(data) - 2, 3):
+                v = int.from_bytes(data[i:i + 3], "little", signed=True)
+                vals.append(v / 8388608.0)
+            frame = channels
+        elif bits == 32:
+            n = len(data) // 4
+            vals = [v / 2147483648.0 for v in struct.unpack(f"<{n}i", data[:n * 4])]
+            frame = channels
+        else:
+            raise ValueError(f"unsupported WAV bit depth: {bits}")
+    elif audio_fmt == 3:  # IEEE float
+        if bits == 32:
+            n = len(data) // 4
+            vals = list(struct.unpack(f"<{n}f", data[:n * 4]))
+        elif bits == 64:
+            n = len(data) // 8
+            vals = list(struct.unpack(f"<{n}d", data[:n * 8]))
+        else:
+            raise ValueError(f"unsupported float WAV bit depth: {bits}")
+        frame = channels
+    else:
+        raise ValueError(f"unsupported WAV format code: {audio_fmt} (compressed WAV is not supported)")
+    mono = []
+    for i in range(0, len(vals) - frame + 1, frame):
+        mono.append(sum(vals[i:i + frame]) / frame)
+    info = {"format": "WAV", "audio_fmt": audio_fmt, "channels": channels,
+            "sample_rate": rate, "bits": bits, "frames": len(mono),
+            "duration_sec": round(len(mono) / rate, 3) if rate else 0}
+    return mono, rate, info
+
+
+def find_ffmpeg():
+    exe = None
+    env = None
+    import os
+    env = os.environ.get("A7R3_FFMPEG")
+    exe = env or shutil.which("ffmpeg")
+    return exe
+
+
+class Sidecar:
+    def __init__(self, root: pathlib.Path):
+        self.root = root.resolve()
+
+    # ---------- helpers ----------
+    def run_streaming(self, argv, timeout=1800):
+        """Run a child, forwarding each output line as a log event."""
+        log("$ " + " ".join(str(a) for a in argv))
+        proc = subprocess.Popen(
+            argv,
+            cwd=str(self.root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            log(line)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            code = proc.wait()
+            log(f"Timed out after {timeout}s and was terminated.")
+        return code
+
+    def run_capture(self, argv, timeout=60):
+        log("$ " + " ".join(str(a) for a in argv))
+        done = subprocess.run(
+            argv,
+            cwd=str(self.root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        output = (done.stdout or "") + (done.stderr or "")
+        for line in output.splitlines():
+            log(line)
+        return done.returncode, output
+
+    # ---------- methods ----------
+    def m_ping(self, params):
+        return {"pong": True, "version": "0.1.0", "root": str(self.root)}
+
+    def m_check_env(self, params):
+        items = []
+
+        def add(name, ok, detail=""):
+            items.append({"name": name, "ok": bool(ok), "detail": detail})
+
+        prebuilt = self.root / "prebuilt"
+        so = prebuilt / "demo_native_tab7_ram.so"
+        if so.exists():
+            digest = hashlib.sha256(so.read_bytes()).hexdigest()
+            add("Prebuilt plugin .so", digest == EXPECTED_SO_SHA256,
+                f"{so.stat().st_size:,} bytes, sha256 {digest[:12]}…")
+        else:
+            add("Prebuilt plugin .so", False, "missing: prebuilt/demo_native_tab7_ram.so")
+        for rel, label in [
+            ("prebuilt/a7r3_fl4.ko", "LUT kernel module a7r3_fl4.ko"),
+            ("prebuilt/a7r3_lut_probe.ko", "Read-only probe a7r3_lut_probe.ko"),
+            ("prebuilt/default-18.bin", "Default 18-look pack"),
+            ("prebuilt/a7r3-log-rec709.zplook", "Log/HLG Rec.709 pack"),
+            ("tools/win_driver/wdi-simple.exe", "Windows driver helper"),
+            ("tools/a7r3_addon_console.py", "Console tool"),
+            ("一键注入拓展菜单.bat", "One-click script"),
+        ]:
+            p = self.root / rel
+            add(label, p.exists(), rel if p.exists() else f"missing: {rel}")
+        for mod, label, pip in [
+            ("keystone", "keystone-engine", "keystone-engine"),
+            ("usb", "pyusb", "pyusb"),
+            ("Cryptodome", "pycryptodomex", "pycryptodomex"),
+        ]:
+            found = importlib.util.find_spec(mod) is not None
+            add(f"Python package: {label}", found,
+                "importable" if found else f"pip install {pip}")
+        return {"items": items, "python": sys.version.split()[0],
+                "executable": sys.executable}
+
+    def m_demo(self, params):
+        """Simulated one-click flow: exercises the progress/event channel
+        end-to-end without touching a camera. Clearly labelled as a demo."""
+        log("[DEMO] Simulated run only — no camera/USB/driver access.")
+        for i, name in enumerate(DEMO_STEPS):
+            step(i, "active")
+            log(f"[{i + 1}/{len(DEMO_STEPS)}] {name}")
+            time.sleep(0.45)
+            step(i, "done")
+        log("[DEMO] Done. The real flow uses the same steps via method 'one_click'.")
+        return {"demo": True, "exit_code": 0}
+
+    # ---------- LUT conversion ----------
+    def m_lut_scan(self, params):
+        scan_dir = pathlib.Path(params.get("dir") or (self.root / "lut_cubes"))
+        if not scan_dir.is_absolute():
+            scan_dir = self.root / scan_dir
+        cubes = []
+        if scan_dir.is_dir():
+            found = [p for p in scan_dir.rglob("*") if p.is_file()
+                     and p.suffix.lower() == ".cube" and not p.name.startswith(".")]
+            found.sort(key=lambda p: p.relative_to(scan_dir).as_posix().lower())
+            for p in found:
+                cubes.append({
+                    "path": str(p),
+                    "relative": p.relative_to(scan_dir).as_posix(),
+                    "name": p.name,
+                    "source": detect_source_from_path(p, scan_dir),
+                    "size": p.stat().st_size,
+                })
+        return {"dir": str(scan_dir), "exists": scan_dir.is_dir(), "cubes": cubes,
+                "count": len(cubes),
+                "numpy_available": importlib.util.find_spec("numpy") is not None}
+
+    def m_lut_convert(self, params):
+        mode = params.get("mode") or "batch"
+        tool = str(self.root / "tools" / "cube_to_zplook.py")
+        argv = [sys.executable, tool]
+        out_path = None
+        if mode == "batch":
+            if params.get("out_path"):
+                out_path = pathlib.Path(params["out_path"])
+                argv += ["-o", str(out_path)]
+            else:
+                out_path = self.root / "build" / "custom-cubes.zplook"
+        elif mode == "single":
+            cube = params.get("cube_path") or ""
+            if not cube or not pathlib.Path(cube).is_file():
+                raise ValueError(f".cube file not found: {cube}")
+            argv += ["--cube", str(cube)]
+            source = params.get("source") or "auto"
+            if source != "auto":
+                argv += ["--source", str(source)]
+            if params.get("name"):
+                argv += ["--name", str(params["name"])[:63]]
+            out_path = pathlib.Path(params["out_path"]) if params.get("out_path") else (
+                self.root / "build" / (pathlib.Path(cube).stem + ".zplook"))
+            argv += ["-o", str(out_path)]
+        elif mode == "dir":
+            directory = params.get("dir") or ""
+            if not directory or not pathlib.Path(directory).is_dir():
+                raise ValueError(f"folder not found: {directory}")
+            argv += ["--dir", str(directory)]
+            out_path = pathlib.Path(params["out_path"]) if params.get("out_path") else (
+                self.root / "build" / "custom-cubes.zplook")
+            argv += ["-o", str(out_path)]
+        elif mode == "builtin":
+            out_path = pathlib.Path(params["out_path"]) if params.get("out_path") else (
+                self.root / "build" / "a7r3-log-rec709.zplook")
+            argv += ["--builtin-log-pack", "-o", str(out_path)]
+        else:
+            raise ValueError(f"unknown lut_convert mode: {mode}")
+        code = self.run_streaming(argv, timeout=3600)
+        result = {"exit_code": code, "mode": mode,
+                  "output_path": str(out_path) if out_path else None,
+                  "output_size": out_path.stat().st_size if out_path and out_path.exists() else None}
+        return result
+
+    # ---------- shutter-sound workbench ----------
+    def _decode_audio(self, path: pathlib.Path):
+        if path.suffix.lower() == ".wav":
+            samples, rate, info = parse_wav_file(path)
+            return samples, rate, info
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg:
+            raise ValueError(
+                "MP3/other audio needs FFmpeg to decode (not found on PATH). "
+                "Install FFmpeg or set A7R3_FFMPEG to ffmpeg.exe, or convert it to WAV first.")
+        log(f"Decoding {path.name} with FFmpeg…")
+        with tempfile.TemporaryDirectory(prefix="a7r3-sfx-") as td:
+            tmp = pathlib.Path(td) / "decoded.wav"
+            done = subprocess.run(
+                [ffmpeg, "-v", "error", "-i", str(path), "-y", str(tmp)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if done.returncode != 0 or not tmp.exists():
+                raise ValueError(f"FFmpeg decode failed: {(done.stderr or '').strip()[:300]}")
+            samples, rate, info = parse_wav_file(tmp)
+            info["decoded_with"] = "ffmpeg"
+            return samples, rate, info
+
+    def m_sfx_probe(self, params):
+        path = pathlib.Path(params.get("path") or "")
+        if not path.is_file():
+            raise ValueError(f"audio file not found: {path}")
+        if path.suffix.lower() == ".wav":
+            _samples, _rate, info = parse_wav_file(path)
+        else:
+            ffmpeg = find_ffmpeg()
+            info = {"format": path.suffix.lower().lstrip(".").upper() or "audio",
+                    "ffmpeg_available": bool(ffmpeg)}
+            if ffmpeg:
+                done = subprocess.run([ffmpeg, "-hide_banner", "-i", str(path)],
+                                      capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace")
+                text = (done.stderr or "") + (done.stdout or "")
+                m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", text)
+                if m:
+                    info["duration_sec"] = round(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)), 3)
+                m = re.search(r"Audio:.*?(\d+)\s*Hz", text)
+                if m:
+                    info["sample_rate"] = int(m.group(1))
+        info["path"] = str(path)
+        info["size"] = path.stat().st_size
+        info["name"] = path.name
+        return info
+
+    def m_sfx_convert(self, params):
+        src = pathlib.Path(params.get("input_path") or "")
+        if not src.is_file():
+            raise ValueError(f"audio file not found: {src}")
+        start_sec = max(0.0, float(params.get("start_sec") or 0.0))
+        duration_sec = float(params.get("duration_sec") or 0.65)
+        if duration_sec <= 0:
+            duration_sec = 0.65
+        duration_sec = min(duration_sec, SFX_CAMERA_MAX_SEC)
+        gain_db = float(params.get("gain_db") or 0.0)
+        normalize = bool(params.get("normalize", True))
+
+        samples, rate, info = self._decode_audio(src)
+        log(f"Input: {src.name} — {info.get('format')}, {rate} Hz, "
+            f"{info.get('channels')} ch, {info.get('duration_sec')} s")
+        start_frame = int(start_sec * rate)
+        segment = samples[start_frame:]
+        if not segment:
+            raise ValueError(f"start offset {start_sec}s is beyond the end of the audio")
+        # Resample (linear interpolation) to 24 kHz mono, trimmed to duration.
+        out_frames = min(int(duration_sec * SFX_TARGET_RATE),
+                         int(len(segment) * SFX_TARGET_RATE / rate))
+        if out_frames < 1:
+            raise ValueError("audio segment is too short after trimming")
+        truncated = len(segment) / rate > duration_sec + 0.001
+        gain = 10 ** (gain_db / 20.0)
+        out = []
+        for i in range(out_frames):
+            pos = i * rate / SFX_TARGET_RATE
+            j = int(pos)
+            frac = pos - j
+            a = segment[j]
+            b = segment[j + 1] if j + 1 < len(segment) else a
+            out.append((a + (b - a) * frac) * gain)
+        peak_in = max((abs(v) for v in out), default=0.0)
+        if normalize and peak_in > 0:
+            scale = 0.95 / peak_in
+            out = [v * scale for v in out]
+        peak_out = max((abs(v) for v in out), default=0.0)
+        pcm = b"".join(struct.pack("<h", max(-32768, min(32767, int(round(v * 32767)))))
+                        for v in out)
+
+        if params.get("output_path"):
+            dest = pathlib.Path(params["output_path"])
+        else:
+            out_dir = pathlib.Path(params["output_dir"]) if params.get("output_dir") else (
+                self.root / "build" / "shutter_sfx")
+            stem = re.sub(r"[^A-Za-z0-9_\-]+", "_", src.stem).strip("_") or "shutter"
+            dest = out_dir / f"{stem}__24k.wav"
+        if dest.suffix.lower() != ".wav":
+            dest = dest.with_suffix(".wav")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(dest), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(SFX_TARGET_RATE)
+            wf.writeframes(pcm)
+        log(f"Wrote {dest} ({dest.stat().st_size:,} bytes, "
+            f"{out_frames / SFX_TARGET_RATE:.2f} s, peak {peak_in:.2f} -> {peak_out:.2f}"
+            f"{', trimmed to the requested duration' if truncated else ''})")
+        return {"exit_code": 0, "input": info, "output_path": str(dest),
+                "output_size": dest.stat().st_size, "output_frames": out_frames,
+                "output_duration_sec": round(out_frames / SFX_TARGET_RATE, 3),
+                "sample_rate": SFX_TARGET_RATE, "channels": 1, "bits": 16,
+                "peak_in": round(peak_in, 4), "peak_out": round(peak_out, 4),
+                "truncated": truncated, "start_sec": start_sec,
+                "duration_sec_requested": duration_sec}
+
+    def m_one_click(self, params):
+        return {"exit_code": self.run_streaming(
+            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "one-click"])}
+
+    def m_status(self, params):
+        code, output = self.run_capture(
+            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "status"],
+            timeout=60)
+        tail = "\n".join(output.splitlines()[-40:])
+        return {"exit_code": code, "output_tail": tail}
+
+    def m_lut_stat(self, params):
+        code, output = self.run_capture(
+            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "lut-stat"],
+            timeout=60)
+        tail = "\n".join(output.splitlines()[-40:])
+        return {"exit_code": code, "output_tail": tail}
+
+    def m_restore_driver(self, params):
+        return {"exit_code": self.run_streaming(
+            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "restore-driver"])}
+
+    def m_quit_plugin(self, params):
+        code, _ = self.run_capture(
+            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "quit"],
+            timeout=60)
+        return {"exit_code": code}
+
+    def dispatch(self, method, params):
+        table = {
+            "ping": self.m_ping,
+            "check_env": self.m_check_env,
+            "demo": self.m_demo,
+            "lut_scan": self.m_lut_scan,
+            "lut_convert": self.m_lut_convert,
+            "sfx_probe": self.m_sfx_probe,
+            "sfx_convert": self.m_sfx_convert,
+            "one_click": self.m_one_click,
+            "status": self.m_status,
+            "lut_stat": self.m_lut_stat,
+            "restore_driver": self.m_restore_driver,
+            "quit_plugin": self.m_quit_plugin,
+        }
+        fn = table.get(method)
+        if fn is None:
+            raise ValueError(f"unknown method: {method}")
+        return fn(params or {})
+
+
+def _dispatch_script_mode(argv):
+    """Frozen-exe script runner.
+
+    The bundled tools invoke each other as ``[sys.executable, "<script>.py", ...]``.
+    In development sys.executable is the system Python and that works directly;
+    in the PyInstaller-frozen sidecar sys.executable is this exe, so when the
+    first argument is a .py path (or -m <module>) we run it with runpy in this
+    embedded interpreter instead. Real script files keep their __file__-based
+    TOOLS_DIR/SDK_DIR resolution intact.
+    """
+    import runpy
+    if len(argv) > 1 and argv[1].endswith(".py") and pathlib.Path(argv[1]).is_file():
+        script = argv[1]
+        sys.argv = [script] + argv[2:]
+        try:
+            runpy.run_path(script, run_name="__main__")
+        except SystemExit as exc:
+            return exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        return 0
+    if len(argv) > 2 and argv[1] == "-m":
+        sys.argv = [argv[2]] + argv[3:]
+        try:
+            runpy.run_module(argv[2], run_name="__main__", alter_sys=True)
+        except SystemExit as exc:
+            return exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        return 0
+    return None
+
+
+def main():
+    # Windows consoles may default to a legacy codepage; the protocol is UTF-8.
+    try:
+        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    dispatched = _dispatch_script_mode(sys.argv)
+    if dispatched is not None:
+        raise SystemExit(dispatched)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", default=".",
+                        help="repository root containing tools/a7r3_addon_console.py")
+    args = parser.parse_args()
+    sidecar = Sidecar(pathlib.Path(args.root))
+    emit("ready", {"methods": ["ping", "check_env", "demo", "lut_scan", "lut_convert",
+                                "sfx_probe", "sfx_convert", "one_click",
+                                "status", "lut_stat", "restore_driver", "quit_plugin"]})
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        rid = req.get("id")
+        try:
+            result = sidecar.dispatch(req.get("method", ""), req.get("params") or {})
+            send({"id": rid, "type": "response", "ok": True, "result": result})
+        except Exception as exc:  # keep the sidecar alive after a failed method
+            send({"id": rid, "type": "response", "ok": False, "error": str(exc)})
+            log(f"ERROR in {req.get('method')}: {exc}")
+
+
+if __name__ == "__main__":
+    main()
