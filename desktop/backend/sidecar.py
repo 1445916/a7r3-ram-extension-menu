@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
@@ -163,6 +164,60 @@ def find_ffmpeg():
     env = os.environ.get("A7R3_FFMPEG")
     exe = env or shutil.which("ffmpeg")
     return exe
+
+
+HOOK_KEYS = [
+    "SDK_TAB7_ALIVE", "SDK_TAB7_TEXT_HOOK", "SDK_TAB7_MGR_HOOK",
+    "SDK_TAB7_MLT_HOOK", "SDK_TAB7_INSTALLED", "SDK_EV_HOOKS",
+    "SDK_DUAL_HOOKS", "SDK_PB_HOOKS", "SDK_SFX_INSTALL_OK",
+    "SDK_MTOUCH_HOOKS", "SDK_MASK_INSTALLED", "SDK_LUT_READY",
+    "SDK_BULB14_READY", "SDK_ASPECT43_READY", "SDK_WIFI5G_READY",
+]
+
+
+def parse_status_output(text: str) -> dict:
+    """Translate console status output into structured fields for the UI."""
+    parsed = {"connected": False, "plugin": "unknown", "hooks": {}}
+    m = re.search(r"im\.elf\s*PID=(\d+)", text)
+    if m:
+        parsed["connected"] = True
+        parsed["pid"] = int(m.group(1))
+    m = re.search(r"(ILCE-7RM3)\s*\(build\s*([0-9A-Za-z_.]+)\)", text)
+    if m:
+        parsed["model"] = m.group(1)
+        parsed["build"] = m.group(2)
+    if "addon.log 为空" in text or "addon.log is empty" in text:
+        parsed["plugin"] = "not_deployed"
+    for key in HOOK_KEYS:
+        present = (f"({key})" in text) or re.search(rf"{key}=0x1\b", text) is not None
+        parsed["hooks"][key] = bool(present)
+    if parsed["hooks"].get("SDK_TAB7_ALIVE"):
+        parsed["plugin"] = "running"
+    elif parsed["plugin"] == "unknown" and "尚未部署" in text:
+        parsed["plugin"] = "not_deployed"
+    m = re.search(r"SDK_CFG_LOAD=0x([0-9a-fA-F]+)", text)
+    if m:
+        parsed["config_applied"] = int(m.group(1), 16)
+    return parsed
+
+
+def parse_lut_output(text: str) -> dict:
+    """Translate lut-stat output into structured fields for the UI."""
+    parsed = {"fl4_loaded": "a7r3_fl4" in text and "[permanent]" in text, "indicators": {}}
+    for key, field in [("SDK_LUT_ABI", "abi"), ("SDK_LUT_PACKS", "packs"),
+                       ("SDK_LUT_SEL", "selected"), ("SDK_TOAST_SHOWN", "_toast")]:
+        m = re.search(rf"{key}=0x([0-9a-fA-F]+)", text)
+        if m and field != "_toast":
+            parsed[field] = int(m.group(1), 16)
+    parsed["ready"] = "SDK_LUT_READY" in text
+    snap_lines = [ln for ln in text.splitlines() if "abi=" in ln and "bulb14=" in ln]
+    if snap_lines:
+        for k, v in re.findall(r"(\w+)=(-?\d+)", snap_lines[-1]):
+            try:
+                parsed["indicators"][k] = int(v)
+            except ValueError:
+                pass
+    return parsed
 
 
 class Sidecar:
@@ -445,31 +500,53 @@ class Sidecar:
                 "duration_sec_requested": duration_sec}
 
     def m_one_click(self, params):
-        return {"exit_code": self.run_streaming(
-            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "one-click"])}
+        argv = [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "one-click"]
+        # Keep the temp drivers bound after injection by default so that
+        # status/LUT queries work immediately afterwards; the UI's
+        # "restore drivers" action cleans up when the user is done.
+        if params.get("keep_driver") is not False:
+            argv.append("--keep-driver")
+            log("保持临时驱动连接（查询状态更顺畅；用完点「恢复驱动」还原原厂驱动）")
+        return {"exit_code": self.run_streaming(argv)}
+
+    def _guarded_argv(self, action):
+        """Route status/lut-stat/quit through SonyDriverGuard (run_guarded.py)
+        so they work after one-click has restored the stock drivers."""
+        for cand in (self.root / "backend" / "run_guarded.py",
+                     self.root / "desktop" / "backend" / "run_guarded.py"):
+            if cand.exists():
+                return [sys.executable, str(cand), str(self.root), action]
+        return [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), action]
+
+    def _run_with_driver_fallback(self, console_arg, guarded_action):
+        """Try the direct console command first (fast path while the temp
+        drivers are kept bound after injection); if it fails — the usual
+        case after drivers were restored — retry inside SonyDriverGuard,
+        which binds the temp driver, switches MSC->Service if needed, and
+        restores everything afterwards."""
+        argv = [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), console_arg]
+        code, output = self.run_capture(argv, timeout=120)
+        if code == 0:
+            return code, output
+        log("直接查询未成功（可能已恢复原厂驱动），改用一次性临时驱动会话重试…")
+        return self.run_capture(self._guarded_argv(guarded_action), timeout=600)
 
     def m_status(self, params):
-        code, output = self.run_capture(
-            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "status"],
-            timeout=60)
+        code, output = self._run_with_driver_fallback("status", "status")
         tail = "\n".join(output.splitlines()[-40:])
-        return {"exit_code": code, "output_tail": tail}
+        return {"exit_code": code, "output_tail": tail, "parsed": parse_status_output(output)}
 
     def m_lut_stat(self, params):
-        code, output = self.run_capture(
-            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "lut-stat"],
-            timeout=60)
+        code, output = self._run_with_driver_fallback("lut-stat", "lut-stat")
         tail = "\n".join(output.splitlines()[-40:])
-        return {"exit_code": code, "output_tail": tail}
+        return {"exit_code": code, "output_tail": tail, "parsed": parse_lut_output(output)}
 
     def m_restore_driver(self, params):
         return {"exit_code": self.run_streaming(
             [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "restore-driver"])}
 
     def m_quit_plugin(self, params):
-        code, _ = self.run_capture(
-            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "quit"],
-            timeout=60)
+        code, _ = self._run_with_driver_fallback("quit", "quit")
         return {"exit_code": code}
 
     def dispatch(self, method, params):
@@ -529,6 +606,19 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+    # Frozen builds bundle libusb0.dll/libusb-1.0.dll into _internal, but the
+    # bootloader only adds _internal/pywin32_system32 to PATH, while PyUSB
+    # locates libraries by scanning PATH. Put _internal on PATH (and the DLL
+    # search path) so usb.core.find() can load its backends after the temp
+    # drivers are bound, regardless of System32 leftovers.
+    _meipass = getattr(sys, "_MEIPASS", None)
+    if _meipass:
+        os.environ["PATH"] = _meipass + os.pathsep + os.environ.get("PATH", "")
+        if hasattr(os, "add_dll_directory"):
+            try:
+                os.add_dll_directory(_meipass)
+            except Exception:
+                pass
     dispatched = _dispatch_script_mode(sys.argv)
     if dispatched is not None:
         raise SystemExit(dispatched)

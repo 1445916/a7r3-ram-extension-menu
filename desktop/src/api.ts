@@ -86,6 +86,17 @@ async function browserCall(method: string, _params: any): Promise<any> {
     await sleep(500);
     return { exit_code: 0, output_path: "build/shutter_sfx/tone__24k.wav（预览）", output_duration_sec: _params?.duration_sec ?? 0.65, preview: true };
   }
+  if (method === "status") {
+    const hooks: Record<string, boolean> = {};
+    for (const k of ["SDK_TAB7_ALIVE", "SDK_TAB7_TEXT_HOOK", "SDK_TAB7_MGR_HOOK", "SDK_TAB7_MLT_HOOK",
+      "SDK_TAB7_INSTALLED", "SDK_EV_HOOKS", "SDK_DUAL_HOOKS", "SDK_PB_HOOKS", "SDK_SFX_INSTALL_OK",
+      "SDK_MTOUCH_HOOKS", "SDK_MASK_INSTALLED", "SDK_LUT_READY", "SDK_BULB14_READY",
+      "SDK_ASPECT43_READY", "SDK_WIFI5G_READY"]) hooks[k] = true;
+    return { exit_code: 0, parsed: { connected: true, plugin: "running", pid: 151, model: "ILCE-7RM3", build: "37113_08.2019110603", config_applied: 56, hooks } };
+  }
+  if (method === "lut_stat") {
+    return { exit_code: 0, parsed: { fl4_loaded: true, ready: true, abi: 2, packs: 9, selected: 0, indicators: { bulb14: 1, a43: 0, vid: 1, st: 0 } } };
+  }
   if (method === "one_click" || method === "restore_driver") {
     emit({ event: "log", data: { line: "浏览器预览模式无法执行真机注入，请使用桌面应用版本。" } });
     return { exit_code: -1, preview: true };

@@ -42,7 +42,10 @@
       "../bundle-resources/lut_cubes/": "lut_cubes/",
       "../bundle-resources/build/": "build/",
       "../bundle-resources/requirements.txt": "requirements.txt",
-      "../bundle-resources/.env.example": ".env.example"
+      "../bundle-resources/.env.example": ".env.example",
+      "../bundle-resources/一键注入拓展菜单.bat": "一键注入拓展菜单.bat",
+      "../bundle-resources/启动拓展菜单工具.bat": "启动拓展菜单工具.bat",
+      "../bundle-resources/打包自定义LUT.bat": "打包自定义LUT.bat"
     },
     "windows": {
       "webviewInstallMode": {

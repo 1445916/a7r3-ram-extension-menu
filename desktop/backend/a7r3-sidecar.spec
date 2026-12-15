@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_all
 
 datas = []
-binaries = []
+binaries = [('C:/Windows/System32/DriverStore/FileRepository/usbd480_libusb.inf_amd64_6d16501fc8e985af/amd64/libusb0.dll', '.')]
 hiddenimports = ['deploy_ram', 'build_addon', 'build_lut_kmod', 'win_usb_driver', 'env_config', 'gen_dual_hud_payload', 'gen_md3_assets', 'cube_to_zplook', 'ram_loader.build_mem_writer', 'ram_loader.build_show_hex', 'ram_loader.build_ram_tools', 'ram_loader.terminal_shell']
 tmp_ret = collect_all('usb')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]

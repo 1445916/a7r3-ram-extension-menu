@@ -1,4 +1,4 @@
-# Assemble desktop/bundle-resources/ in the layout the packaged app expects:
+﻿# Assemble desktop/bundle-resources/ in the layout the packaged app expects:
 #   bundle-resources/
 #     backend/a7r3-sidecar.exe (+ _internal/)   <- frozen sidecar (PyInstaller onedir)
 #     tools/...                                  <- real tool scripts (run via sidecar dispatch)
@@ -31,6 +31,7 @@ function Copy-Tree($src, $dst) {
 
 Write-Host '[*] Copying sidecar onedir...'
 Copy-Tree (Join-Path $desktopDir 'backend\dist\a7r3-sidecar') (Join-Path $stage 'backend')
+Copy-Item (Join-Path $desktopDir 'backend\run_guarded.py') (Join-Path $stage 'backend\run_guarded.py')
 Write-Host '[*] Copying tools/ (scripts run as real files via the frozen interpreter)...'
 Copy-Tree (Join-Path $repoRoot 'tools') (Join-Path $stage 'tools')
 Write-Host '[*] Copying prebuilt/ and src/...'
@@ -42,6 +43,9 @@ Copy-Item (Join-Path $repoRoot 'docs\OPERATION_MANUAL.md') (Join-Path $stage 'do
 Copy-Item (Join-Path $repoRoot 'docs\OPERATION_MANUAL_BEGINNER.md') (Join-Path $stage 'docs') -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $repoRoot 'requirements.txt') (Join-Path $stage 'requirements.txt') -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $repoRoot '.env.example') (Join-Path $stage '.env.example') -ErrorAction SilentlyContinue
+Copy-Item (Join-Path $repoRoot '一键注入拓展菜单.bat') (Join-Path $stage '一键注入拓展菜单.bat') -ErrorAction SilentlyContinue
+Copy-Item (Join-Path $repoRoot '启动拓展菜单工具.bat') (Join-Path $stage '启动拓展菜单工具.bat') -ErrorAction SilentlyContinue
+Copy-Item (Join-Path $repoRoot '打包自定义LUT.bat') (Join-Path $stage '打包自定义LUT.bat') -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path (Join-Path $stage 'build') -Force | Out-Null
 
 $total = (Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum).Sum
