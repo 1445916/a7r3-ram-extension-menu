@@ -35,6 +35,9 @@ venv/
 # Local firmware extractions (never commit Sony firmware binaries)
 firmware/
 extraction/
+# Firmware assets live on the private/firmware branch (Gitea only, never GitHub).
+# Extract with: git checkout private/firmware -- vendor/firmware
+vendor/firmware/
 
 # IDE & OS artifacts
 .vscode/
