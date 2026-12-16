@@ -1,0 +1,2 @@
+# Firmware assets (private/firmware branch) must round-trip byte-exact on every platform
+vendor/firmware/** -text
