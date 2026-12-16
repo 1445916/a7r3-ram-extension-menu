@@ -48,7 +48,9 @@ Thumbs.db
 # Local Claude Code instructions (not shared)
 CLAUDE.md
 
-# Local experimental R&D probes (never mix flash/non-RAM experiments into main SDK)
+# Local experimental R&D probes (never mix flash/non-RAM experiments into main SDK).
+# Research notes live on the private/research branch (Gitea only, never GitHub).
+# Extract with: git checkout private/research -- experiments  (then: git reset -q experiments)
 experiments/
 re_notes/
 

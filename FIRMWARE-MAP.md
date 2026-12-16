@@ -5,6 +5,9 @@ two different camera platforms. Mixing them up caused real analysis
 errors (see `experiments/divergent/DIVERGENT-IDEAS-2026-12-16.md`
 provenance correction). Rules first, details below.
 
+> `experiments/` paths cited here are maintainer research notes kept on the
+> Gitea-only branch `private/research`; they are not in public clones.
+
 ## Rules
 
 1. **A7R3 = ARM32 tree only.** If a file is ELF64/AArch64 or its

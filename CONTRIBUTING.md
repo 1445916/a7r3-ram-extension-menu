@@ -46,7 +46,7 @@ a7r3-ram-extension-menu/
 ├── tools/               # 构建、部署、控制台脚本；ram_loader/ 为纯 RAM 注入助手
 ├── docs/                # 架构、偏移笔记、工具链、踩坑记录、Agent 提示词
 ├── .github/             # Issue / PR 模板
-└── experiments/         # 本地实验（已被 .gitignore 忽略，不属于主线）
+└── experiments/         # 本地实验（已被 .gitignore 忽略，不属于主线；维护者的研究笔记只存于 Gitea 私有分支 private/research）
 ```
 
 | 层级 | 目录 | 说明 |
