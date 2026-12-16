@@ -201,6 +201,108 @@ def parse_status_output(text: str) -> dict:
     return parsed
 
 
+def _detect_step(output: str) -> int | None:
+    """Best-effort one-click phase (0..6) from the last phase marker in output."""
+    markers = [
+        (0, r"pip install|缺少.*依赖|自动安装.*依赖|keystone"),
+        (1, r"demo_native_tab7_ram\.so|预编译|插件产物|ELF32 ARM"),
+        (2, r"wdi-simple|绑定临时|安装临时.*驱动|已绑定临时 libusb"),
+        (3, r"Service Mode|服务模式|服务终端|握手|认证|切入.*模式"),
+        (4, r"dual_hud|双显载荷|viewStlrec"),
+        (5, r"dlopen|insmod|部署|钩子|注入"),
+        (6, r"还原驱动|卸载临时|restore|USBSTOR"),
+    ]
+    best_step, best_pos = None, -1
+    for step_idx, pattern in markers:
+        matches = list(re.finditer(pattern, output, flags=re.IGNORECASE))
+        if matches and matches[-1].start() > best_pos:
+            best_pos = matches[-1].start()
+            best_step = step_idx
+    return best_step
+
+
+# (regex, title, reason, suggestion) — plain-language failure explanations.
+# Order matters: more specific patterns first.
+FAILURE_PATTERNS = [
+    (r"No module named ['\"]numpy|缺少 numpy",
+     "电脑还缺一个处理滤镜的部件",
+     "转换滤镜文件需要一个叫 numpy 的小部件，这台电脑上还没装好。",
+     "按日志里的提示把它装上（需要联网装一次），然后再点转换。"),
+    (r"未检测到已连接的 Sony|No Sony device found|No devices found|未检测到.*相机|USB 总线上未发现 Sony",
+     "电脑这边没看到相机",
+     "程序在电脑上没有找到这台相机。",
+     "确认相机已开机、用直连数据线插好（不要经过扩展坞），USB 连接设为大容量存储，再重试。"),
+    (r"处于 MTP|MTP / PTP 模式|MTP mode|SonyMtpExtCmdDevice|是 MTP|为 MTP",
+     "相机现在不是「大容量存储」模式",
+     "相机只接受大容量存储这一种电脑连接方式，现在用的是另一种，程序连不上相机的服务模式。",
+     "在相机上打开 MENU → 设置 → USB连接，改成「大容量存储 (Mass Storage)」，再重试。"),
+    (r"No backend available|无法扫描 libusb 设备",
+     "电脑暂时联系不上相机",
+     "临时驱动还没绑好，或刚刚被恢复成原厂驱动，程序找不到和相机说话的方式。",
+     "保持相机开机、数据线别动，等几秒再点一次；如果刚点过「恢复驱动」，再点一次查询会自动重新绑好。"),
+    (r"Access denied|Operation not supported or unimplemented",
+     "相机驱动不匹配，暂时打不开",
+     "设备现在用的是不适合这个工具的驱动打开方式，所以被拒绝了。",
+     "先点「恢复驱动」还原一次，再点「真机一键注入」重新来过（它会自动用对的临时驱动）。"),
+    (r"绑定到 libusb0|安装临时.*驱动失败|wdi-simple.*失败|驱动安装.*失败|libusb0.*(fail|not detected|not bound|未检测)",
+     "临时驱动没装好",
+     "注入需要临时给相机换一个专用小驱动，这一步没成功，后面的流程就没法继续。",
+     "保持数据线连接别动，避开相机忙碌的时候再点重试；如果弹出权限确认，请点「允许」。"),
+    (r"无法读取机身型号|机型校验未通过|unknown build",
+     "认不出这台相机",
+     "这个工具只支持 ILCE-7RM3 的 v3.10 系统，读不到型号或型号不对就不会继续，以免弄坏其他相机。",
+     "确认相机型号是 ILCE-7RM3、系统版本是 v3.10；如果不是这款机型，请不要继续尝试。"),
+    (r"握手失败|authenticate|认证.*失败",
+     "和相机的握手没成功",
+     "电脑和相机互相确认身份的那一步失败了，通常是连接不稳定或相机正忙。",
+     "拔下数据线等几秒再插好，避开回放/菜单操作时重试；不行就换一个直连 USB 口。"),
+    (r"Timed out waiting for Service Mode|等待.*服务模式.*超时",
+     "等相机进入服务模式超时",
+     "相机没有在规定时间内切换到服务模式。",
+     "确认 USB 连接是「大容量存储」，保持连接别动相机的开关和菜单，再重试一次。"),
+    (r"Missing LUT_3D_SIZE|Invalid \.cube|Unsupported 1D|读不懂.*cube",
+     "这个 .cube 滤镜文件读不懂",
+     "它可能不是 3D LUT 文件，或者内容不完整。",
+     "换一个确认完好的 .cube 文件再试（必须是 3D LUT，不是调色预设截图之类）。"),
+    (r"FFmpeg.*not found|FFmpeg decode failed|需要 FFmpeg|未找到 FFmpeg",
+     "电脑还缺一个处理 MP3 的部件",
+     "MP3 需要一个叫 FFmpeg 的解码工具，电脑上暂时找不到它；WAV 文件则不需要。",
+     "先把音频转成 WAV 再导入，或者安装 FFmpeg 后重试。"),
+    (r"ELF|SHA-256.*不一致|指纹校验失败|MISMATCH|校验.*未通过|insmod.*失败",
+     "插件或滤镜文件校验没通过",
+     "随包的插件文件可能损坏或被替换了，程序出于安全不会继续用它。",
+     "重新安装一次这个应用（不要混用来源不明的插件文件），再重试。"),
+    (r"dlopen|无法加载.*插件|部署失败|挂载失败",
+     "插件没能装进相机",
+     "插件文件已经发给相机，但在相机里加载失败了。",
+     "保持连接别动，点重试；仍然失败就把相机的数据线拔掉、关机拔电池重启一次，再重新注入。"),
+    (r"PermissionError|拒绝访问|Permission denied|需要管理员|管理员权限",
+     "权限不够",
+     "这一步需要管理员权限才能完成换驱动之类的操作。",
+     "请允许弹出的权限确认（点「是」）；如果没弹窗，右键以管理员身份运行本应用再试。"),
+    (r"USB.*断开|设备已断开|Broken pipe|bulk.*timeout|传输超时|IOError|USBError",
+     "中途和相机断开了",
+     "传输到一半连接断了，通常是数据线松动、走了扩展坞或相机没电。",
+     "换用直连数据线、确认电量充足，操作过程中不要动数据线，然后重试。"),
+    (r"start offset.*beyond|起始.*超过|音频.*太短|segment is too short",
+     "要用的那段声音不存在或太短",
+     "你设置的开始时间已经超过了音频的长度，或者剩下的内容太短。",
+     "把「从第几秒开始」改小一点再试。"),
+]
+
+
+def explain_failure(output: str) -> dict:
+    text = output or ""
+    for pattern, title, reason, suggestion in FAILURE_PATTERNS:
+        if re.search(pattern, text, flags=re.IGNORECASE):
+            return {"title": title, "reason": reason, "suggestion": suggestion,
+                    "step": _detect_step(text)}
+    return {"title": "这一步没成功",
+            "reason": "具体原因在下方运行日志里，通常和连接、驱动或相机状态有关。",
+            "suggestion": "保持相机开机、数据线别动，点重试一次；还不行就把日志发给开发者帮忙看。",
+            "step": _detect_step(text)}
+
+
 def parse_lut_output(text: str) -> dict:
     """Translate lut-stat output into structured fields for the UI."""
     parsed = {"fl4_loaded": "a7r3_fl4" in text and "[permanent]" in text, "indicators": {}}
@@ -225,8 +327,9 @@ class Sidecar:
         self.root = root.resolve()
 
     # ---------- helpers ----------
-    def run_streaming(self, argv, timeout=1800):
-        """Run a child, forwarding each output line as a log event."""
+    def run_streaming_collect(self, argv, timeout=1800):
+        """Run a child, forwarding each output line as a log event and
+        also returning the collected lines for failure explanation."""
         log("$ " + " ".join(str(a) for a in argv))
         proc = subprocess.Popen(
             argv,
@@ -238,15 +341,22 @@ class Sidecar:
             errors="replace",
             bufsize=1,
         )
+        collected = []
         assert proc.stdout is not None
         for line in proc.stdout:
             log(line)
+            collected.append(line.rstrip())
         try:
             code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             code = proc.wait()
             log(f"Timed out after {timeout}s and was terminated.")
+            collected.append(f"Timed out after {timeout}s")
+        return code, collected
+
+    def run_streaming(self, argv, timeout=1800):
+        code, _lines = self.run_streaming_collect(argv, timeout=timeout)
         return code
 
     def run_capture(self, argv, timeout=60):
@@ -377,10 +487,12 @@ class Sidecar:
             argv += ["--builtin-log-pack", "-o", str(out_path)]
         else:
             raise ValueError(f"unknown lut_convert mode: {mode}")
-        code = self.run_streaming(argv, timeout=3600)
+        code, lines = self.run_streaming_collect(argv, timeout=3600)
         result = {"exit_code": code, "mode": mode,
                   "output_path": str(out_path) if out_path else None,
                   "output_size": out_path.stat().st_size if out_path and out_path.exists() else None}
+        if code != 0:
+            result["failure"] = explain_failure("\n".join(lines))
         return result
 
     # ---------- shutter-sound workbench ----------
@@ -507,7 +619,11 @@ class Sidecar:
         if params.get("keep_driver") is not False:
             argv.append("--keep-driver")
             log("保持临时驱动连接（查询状态更顺畅；用完点「恢复驱动」还原原厂驱动）")
-        return {"exit_code": self.run_streaming(argv)}
+        code, lines = self.run_streaming_collect(argv, timeout=3600)
+        result = {"exit_code": code}
+        if code != 0:
+            result["failure"] = explain_failure("\n".join(lines))
+        return result
 
     def _guarded_argv(self, action):
         """Route status/lut-stat/quit through SonyDriverGuard (run_guarded.py)
@@ -529,25 +645,43 @@ class Sidecar:
         if code == 0:
             return code, output
         log("直接查询未成功（可能已恢复原厂驱动），改用一次性临时驱动会话重试…")
-        return self.run_capture(self._guarded_argv(guarded_action), timeout=600)
+        code2, output2 = self.run_capture(self._guarded_argv(guarded_action), timeout=600)
+        if code2 == 0:
+            return code2, output2
+        # Both attempts failed: keep both outputs so failure classification
+        # can match patterns from either attempt.
+        return code2, output + "\n" + output2
 
     def m_status(self, params):
         code, output = self._run_with_driver_fallback("status", "status")
         tail = "\n".join(output.splitlines()[-40:])
-        return {"exit_code": code, "output_tail": tail, "parsed": parse_status_output(output)}
+        result = {"exit_code": code, "output_tail": tail, "parsed": parse_status_output(output)}
+        if code != 0:
+            result["failure"] = explain_failure(output)
+        return result
 
     def m_lut_stat(self, params):
         code, output = self._run_with_driver_fallback("lut-stat", "lut-stat")
         tail = "\n".join(output.splitlines()[-40:])
-        return {"exit_code": code, "output_tail": tail, "parsed": parse_lut_output(output)}
+        result = {"exit_code": code, "output_tail": tail, "parsed": parse_lut_output(output)}
+        if code != 0:
+            result["failure"] = explain_failure(output)
+        return result
 
     def m_restore_driver(self, params):
-        return {"exit_code": self.run_streaming(
-            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "restore-driver"])}
+        code, lines = self.run_streaming_collect(
+            [sys.executable, str(self.root / "tools" / "a7r3_addon_console.py"), "restore-driver"])
+        result = {"exit_code": code}
+        if code != 0:
+            result["failure"] = explain_failure("\n".join(lines))
+        return result
 
     def m_quit_plugin(self, params):
-        code, _ = self._run_with_driver_fallback("quit", "quit")
-        return {"exit_code": code}
+        code, output = self._run_with_driver_fallback("quit", "quit")
+        result = {"exit_code": code}
+        if code != 0:
+            result["failure"] = explain_failure(output)
+        return result
 
     def dispatch(self, method, params):
         table = {

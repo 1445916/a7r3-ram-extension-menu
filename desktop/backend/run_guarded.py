@@ -27,6 +27,13 @@ from pathlib import Path
 
 
 def main() -> int:
+    # The console subcommands normally run via main(), which reconfigures
+    # stdio to UTF-8; replicate that here so captured output stays parseable.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if len(sys.argv) != 3:
         print("usage: run_guarded.py <repo_root> <status|lut-stat|quit>", file=sys.stderr)
         return 2
