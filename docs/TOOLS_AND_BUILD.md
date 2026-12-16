@@ -177,5 +177,5 @@ ffmpeg -i source_sound.mp3 -c:a pcm_s16le -ar 24000 -ac 1 shutter_01.wav
 
 1. 运行 `python tools/build_lut_kmod.py`、`python tools/build_addon.py` 后执行 `python tools/export_sd_pack.py --clean`，将生成的 `sd_card/` 内 `A7R3EXT/` 与 `LUT/` 目录拷贝到存储卡根目录。
 2. 固化入口由用户**开机后手动触发注入**，不会开机自动执行；`FL4.KO` 与 `LUT_PRB.KO` 缺失或探针校验未通过时 LUT 相关页保持置灰（Fail-Closed）。
-3. 机背屏幕校色保存后会在卡上写入 `A7R3EXT\DCAL.CFG`，启动后自动读取；删除该文件即恢复默认。
+3. 机背屏幕校色与其它拓展菜单设置统一保存在卡上 `A7R3EXT\CONFIG.CFG`，启动后自动读取；删除该文件即恢复默认（旧版 `A7R3EXT\DCAL.CFG` 仅在找不到 `CONFIG.CFG` 时作为迁移来源读取，建议一并删除）。
 4. `sd_card/`、`build/` 均已被 `.gitignore` 忽略，**不要提交**；对外发布版本使用 `prebuilt/` 内的产物，并在 `prebuilt/README.md` 与 `README.md` 中同步字节数与 SHA-256。

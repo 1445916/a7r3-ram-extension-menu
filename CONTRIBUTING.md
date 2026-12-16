@@ -76,7 +76,7 @@ a7r3-ram-extension-menu/
 
 ## 3. 规范化 Issue 提出指南
 
-请使用 `.github/ISSUE_TEMPLATE/` 中的模板（Bug 反馈 / 功能提案）。提交前先搜索已有 Issue，并在 [README.md](README.md) 的「常见报错与排查定位」中确认问题尚无现成解法。
+请使用 `.github/ISSUE_TEMPLATE/` 中的模板（Bug 反馈 / 功能提案）。提交前先搜索已有 Issue，并在 [README.md](README.md) 的「常见问题与排查」中确认问题尚无现成解法。
 
 Bug 反馈必须提供：
 

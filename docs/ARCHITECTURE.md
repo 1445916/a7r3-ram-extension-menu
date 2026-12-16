@@ -178,12 +178,12 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 
 与自绘 MD3 叠层不同，Route A1 直接将拓展功能融入索尼原厂 `ViewSettingMenu` + `PAS_MenuListTab` 管线，全程由原厂 GPU 与系统字库渲染，彻底避免全屏显存拷贝和 `ioctl` 重绘冲突：
 
-1. **`CmnViewSettingNode` 树扩展 (`0x00a51c60`)**：在内存中构造精确的 40 字节 `cmn_setting_node` 节点树（1 个 Tab 根节点 `g_tab7_node` → 4 个 Page 节点 → 第 1 页 6 项、第 2 页 6 项、第 3 页 6 项（含 5 个原生二级菜单入口）、第 4 页恢复默认；二级菜单为 `PAS_MenuListCategorizedItem`，其下的 SettingItem 与选项子节点同样在内存中构造），保持 `parent = NULL` 交由原厂 `CmnViewSettingNode::init()` 自动建立父子索引；复制 `root->children[0..5]` 到 `g_root_children7[0..5]` 并追加 `&g_tab7_node`，原子修改 `root->children` 与 `root->count = 7`。
+1. **`CmnViewSettingNode` 树扩展 (`0x00a51c60`)**：在内存中构造精确的 40 字节 `cmn_setting_node` 节点树（1 个 Tab 根节点 `g_tab7_node` → 4 个 Page 节点 → 第 1 页 6 项、第 2 页 6 项、第 3 页 6 项（含 5 个原生二级菜单入口）、第 4 页 4 项（实时取景示波器 / 自动保存设置到卡 / 立即保存全部设置 / 恢复全部默认设置）；二级菜单为 `PAS_MenuListCategorizedItem`，其下的 SettingItem 与选项子节点同样在内存中构造），保持 `parent = NULL` 交由原厂 `CmnViewSettingNode::init()` 自动建立父子索引；复制 `root->children[0..5]` 到 `g_root_children7[0..5]` 并追加 `&g_tab7_node`，原子修改 `root->children` 与 `root->count = 7`。
 2. **`PAS_MenuListTab` 预留第 7 槽排版、顶栏底框与图标校准 (`0x008bcb7c`)**：
    - A7R3 的 `PAS_MenuListTab` 为 `0..6` 分配了 7 份图标（`this+0x1840`）与前景叠层（`this+0x2720`）子控件，但 `.rodata` 坐标表第 `[6]` 项为全 0，且 7 大类时会将顶栏底框 `this+0x960` 切换到旧机型带 5 条错位竖线的 `0x0205cb44`。
    - 钩住 `PAS_MenuListTab` 虚表更新函数（`+0x1ac`），在原函数返回后调用 `place_wgt (0x0056d71b)` 与 `GEN_Icon::setImage (vtable +0x104)` 将顶栏底框重设为 `0x020cc146`；同时调用 `PAS_MenuListTab::getCurPageRowCount (0x0056d5c3)` 同步当前页有效行数给触摸模块。
    - **双层 105×66 资源适配 `91×66` 槽位**：底色 `0x0205d9b5/b7/b4` 与前景白图标 `0x0205cb79` 均来自旧系 `105×66` 资源表。通过对 `w_icon` 调用 `GEN_Icon::setScalingFlag(1)` + `setImageFilter(1)` 将背景无截断缩放入 `{ 533, 0, 91, 66 }`，再以 `ResourceManager::getImageSize (0x005c63e5)` 在运行时查出前景图真实像素宽高后按中心 `533 + (91 - w)/2` 放置 `w_bar`。
-3. **`CmnViewProcessDataMgr` 纯内存状态托管 (`0x00a48b10`)**：复制原厂单例虚表并拦截 `getValue (+0x0c)`、`isGrayout (+0x24/+0x2c)`、`isDisable (+0x34/+0x38)`、`setValue (+0x44)`、`exec (+0x54)`。凡自定义 `proc_id ∈ [0x7f01..0x7f3c]`（含各二级菜单内的子项）均在 RAM 中路由到对应 SDK 开关或动态 SD 音效索引（其中 `0x7f07` 通过 `isDisableByVal` 实时隐藏超出 `a7r3_shutter_sfx_count()` 的空槽位），不触碰机身 `Backup` 存储。
+3. **`CmnViewProcessDataMgr` 纯内存状态托管 (`0x00a48b10`)**：复制原厂单例虚表并拦截 `getValue (+0x0c)`、`isGrayout (+0x24/+0x2c)`、`isDisable (+0x34/+0x38)`、`setValue (+0x44)`、`exec (+0x54)`。凡自定义 `proc_id ∈ [0x7f01..0x7f4b]`（`PROC_ID_EXT_MAX`，`0x7f20` 未分配）（含各二级菜单内的子项）均在 RAM 中路由到对应 SDK 开关或动态 SD 音效索引（其中 `0x7f07` 通过 `isDisableByVal` 实时隐藏超出 `a7r3_shutter_sfx_count()` 的空槽位），不触碰机身 `Backup` 存储。
 4. **原厂字体 UTF-8 动态解析 (`TextSprite::SetString`)**：为新树节点分配合成资源 ID `0x7f010001..0x7f0100ff`，在 `TextSprite::SetString(res_id)` GOT 钩子中实时转向 `TextSprite::SetString(const char *utf8)`，直接使用原厂抗锯齿中文字体渲染标题、说明及 SD 卡 WAV 文件名。
 
 ---
@@ -235,7 +235,7 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 - 写入 CXD90045 **VPH 输出端 3×3 CCM** MMIO（机背 LCD 与 OLED EVF 共用），**仅作用于机背屏**：通过读取 RTOS RAM 中当前活动显示设备编号，`dev >= 3`（EVF）一律跳过。
 - **7 轴手动调节**：`色温 / 色调 / 饱和度 / 色相 / R / G / B` 各 `-10..+10`，在用户态合成为 Q2.9 定点 CCM；另有 6 档预设（原厂 / 去绿 / 暖 / 冷 / 鲜艳 / 手动自定义）。
 - **实时浮窗与对比**：复用 `a7r3_fb_panel_*` 的 1/4 屏侧边栏，`Fn` 一键对比原厂（恢复单位矩阵），字模来自 `tools/gen_dcal_font.py`。
-- **SD 持久化**：`a7r3_shutter_sfx_write_sd_file` 在 `/dev/mmc` 守卫下写 `A7R3EXT\DCAL.CFG`（FAT32 `pf2_*` / exFAT `mcmn_drv_tntfs_*`），启动时自动读取。仅写 SD 卡，不写机内 Flash。
+- **SD 持久化**：`a7r3_shutter_sfx_write_sd_file` 在 `/dev/mmc` 守卫下写入统一配置 `A7R3EXT\CONFIG.CFG`（FAT32 `pf2_*` / exFAT `mcmn_drv_tntfs_*`，由 `a7r3_config.c` 管理），启动时自动读取；找不到时回退读取旧版 `A7R3EXT\DCAL.CFG` 迁移。仅写 SD 卡，不写机内 Flash。
 
 ## 14. 包围对焦 (`a7r3_focus_bracket.c`)
 
@@ -263,4 +263,4 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 
 ## 19. 主循环与初始化顺序 (`src/entries/demo_native_tab7.c`)
 
-`demo_native_tab7_ram.so` 构造函数拉起 `native_tab7_worker`，安装顺序：`input → pb_focus → pb_wave → shutter_sfx → dual_hud → menu_touch → gesture → frame_mask → kmod_ensure_fl4（必须在 shutter_sfx 之后、lut 之前）→ lut → bulb14 → aspect43 → wifi5g → focus_bracket → video_mod → display_cal → perf_fix → lut_view → native_tab7`。主循环按周期调用各模块 `tick`（`display_cal` / `gesture` / `menu_touch` / `pb_focus` / `frame_mask` / `lut_view` / `display_cal_view`）。卸载按相反顺序还原全部 GOT / `vptr` 与显存。
+`demo_native_tab7_ram.so` 构造函数拉起 `native_tab7_worker`，安装顺序：`fb ioctl 钩子 → input → pb_focus → pb_wave → lv_wave → ai_bridge（实验性）→ shutter_sfx → dual_hud → menu_touch → gesture → frame_mask → kmod_ensure_fl4（必须在 shutter_sfx 之后、lut 之前）→ lut → bulb14 → aspect43 → staple_track → wifi5g → focus_bracket → video_mod → display_cal → perf_fix → rear_lcd60 → lut_view → long_exp → ev_dial → native_tab7`（成功后 `config_load_and_apply`）。主循环按周期调用各模块 `tick`（`display_cal` + `config` 每 150 ms、`pb_wave` 每 100 ms，其余每轮：`gesture` / `menu_touch` / `pb_focus` / `lv_wave` / `frame_mask` / `lut_view` / `display_cal_view` / `long_exp` / `ev_dial`）。卸载按相反顺序还原全部 GOT / `vptr` 与显存。

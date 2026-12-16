@@ -13,8 +13,9 @@ provenance correction). Rules first, details below.
    (readelf -p .modinfo) before using offsets/symbols for A7R3 work.
 3. Ground truth for A7R3 binaries = files **pulled live from the
    camera** (service-shell verified reads, e.g.
-   `experiments/phase1b_sicd_bench/libInfraMediaCommon.so`,
-   SHA256 `0e387781…` — identical to the hud tree copy).
+   `experiments/phase1b_sicd_bench/libInfraMediaCommon.so` — kept
+   local only, not committed — SHA256 `0e387781…`, identical to the
+   hud tree copy).
 4. Sibling-platform (A64) findings may be used for *architecture*
    understanding only. Offsets, struct layouts, and symbol addresses
    must be re-verified in the A7R3 ARM32 binaries before any patching.
@@ -27,8 +28,7 @@ provenance correction). Rules first, details below.
 - Contents: `files/usr/lib` (ARM32 libs: libObj.so 19.5 MB, libmpr.so,
   viewUnified*.so, libInfraFsys.so, …), `files/usr/bin` (sen.elf,
   bootin.elf, …), `files/usr/kmod` (ARM32 .ko, e.g. mmc_drv.ko
-  224,592 B), `fat_files/partition_3/` (av-cam.bin **AArch64 ORIL v5
-  12.7 MB is the A7R3 one** — wait: see note), `fat_files/partition_2/`
+  224,592 B), `fat_files/partition_3/` (av-cam.bin — see the av-cam caveat below), `fat_files/partition_2/`
   (/setting contents: Backup.bin, DmmConfig.bin, psd.bin, facerec*).
 - **av-cam caveat (corrected 2026-12-16):** A7R3's RTOS image is the
   **18.2 MB** `partition_3/av-cam.bin` in this tree (build path
@@ -68,7 +68,7 @@ provenance correction). Rules first, details below.
 |---|---|---|
 | Scheme B M0 (subA–subF, phase1b_sicd_bench) | live-pulled ARM32 + hud | ✅ (offsets re-verified live) |
 | Phase 1B bench, DMM survey, UHS-II live reads | live camera | ✅ |
-| div_A av-cam | both (flagged in report) | ⚠️ use nflasha3 image only |
+| div_A av-cam | both (flagged in report) | ⚠️ use the 18.2 MB `partition_3/av-cam.bin` (Tree 1) only; the 12.7 MB `nflasha3` image is Tree 2 |
 | div_AB appFw, div_AC SKD/CCPF/KVS | **Tree 2 (A7M4)** | ❌ sibling reference only |
 | div_R kmod catalog (121 A64 .ko) | **Tree 2** | ❌ redo from hud `files/usr/kmod` for A7R3 |
 | div_Y mystery kmods | **Tree 2** | ❌ same |
