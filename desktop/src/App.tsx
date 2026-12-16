@@ -4,6 +4,33 @@ import { backendCall, isTauri, onBackendEvent, pickFile, pickFolder } from "./ap
 type LogLine = { id: number; time: string; text: string; kind: "log" | "ok" | "err" };
 type EnvItem = { name: string; ok: boolean; detail: string };
 type StepState = "pending" | "active" | "done" | "error";
+type FailureInfo = { title: string; reason: string; suggestion: string; step?: number | null };
+
+function explainText(text: string): FailureInfo {
+  if (/ffmpeg/i.test(text)) {
+    return { title: "电脑还缺一个处理 MP3 的部件",
+      reason: "MP3 需要一个解码小工具（FFmpeg），当前电脑上找不到它；WAV 文件则不需要。",
+      suggestion: "先把音频转成 WAV 再导入，或者在电脑上装好 FFmpeg 后重试。" };
+  }
+  if (/\.cube|LUT_3D/i.test(text)) {
+    return { title: "这个 .cube 滤镜文件读不懂",
+      reason: "它可能不是 3D LUT 文件，或者内容不完整。",
+      suggestion: "换一个确认完好的 .cube 文件再试。" };
+  }
+  if (/not found|找不到|不存在/i.test(text)) {
+    return { title: "没找到你要用的文件",
+      reason: "选的文件或文件夹不存在了，可能被移动或改名了。",
+      suggestion: "重新选择一次文件或文件夹，再试。" };
+  }
+  if (/start offset|beyond|太短/i.test(text)) {
+    return { title: "要用的那段声音不存在或太短",
+      reason: "设置的开始时间已经超过了音频长度，或者剩下的内容太短。",
+      suggestion: "把「从第几秒开始」改小一点再试。" };
+  }
+  return { title: "这一步没成功",
+    reason: "具体原因在下方日志里。",
+    suggestion: "保持相机开机、数据线别动，点重试一次；还不行就把日志发给开发者帮忙看。" };
+}
 type View = "console" | "lut" | "sfx" | "camera" | "lutstat" | "env";
 
 const HOOK_INFO: Record<string, { label: string; desc: string }> = {
@@ -77,6 +104,8 @@ export default function App() {
   const [statusBusy, setStatusBusy] = useState(false);
   const [running, setRunning] = useState(false);
   const [lastResult, setLastResult] = useState<string>("—");
+  const [failure, setFailure] = useState<FailureInfo | null>(null);
+  const [lastRetry, setLastRetry] = useState<any>(null);
   const logBoxRef = useRef<HTMLDivElement>(null);
 
   // LUT workbench state
@@ -103,6 +132,23 @@ export default function App() {
     setLogs((prev) => [...prev.slice(-299), { id: ++logSeq, time: now(), text, kind }]);
   }, []);
 
+  const applyFailure = useCallback((f: FailureInfo, retry: any) => {
+    setFailure(f);
+    setLastRetry(retry);
+    if (retry?.kind === "run" && typeof f.step === "number" && f.step >= 0) {
+      setSteps((prev) => prev.map((s, i) => (i === f.step ? "error" : s)));
+    }
+  }, []);
+
+  const clearFailure = useCallback(() => {
+    setFailure(null);
+    setLastRetry(null);
+  }, []);
+
+  function scrollToLogs() {
+    logBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   useEffect(() => {
     logBoxRef.current?.scrollTo({ top: logBoxRef.current.scrollHeight });
   }, [logs]);
@@ -114,9 +160,11 @@ export default function App() {
       const ok = (r.items ?? []).filter((i: EnvItem) => i.ok).length;
       pushLog(`环境检查完成：${ok}/${(r.items ?? []).length} 项就绪（Python ${r.python ?? "?"}）`);
     } catch (err) {
-      pushLog(`环境检查失败：${err}`, "err");
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "env" });
+      pushLog(`环境检查：${f.title}`, "err");
     }
-  }, [pushLog]);
+  }, [pushLog, applyFailure]);
 
   useEffect(() => {
     const off = onBackendEvent((e) => {
@@ -141,13 +189,16 @@ export default function App() {
       })
       .catch((err) => {
         setConnected(false);
-        pushLog(`后端连接失败：${err}`, "err");
+        const f = explainText(String(err));
+        applyFailure({ title: "应用内部连接失败", reason: "界面和后台程序没能连上，可能是程序文件损坏或被杀毒软件拦截。", suggestion: "先关掉本应用重新打开一次；还不行就重新安装应用。" }, { kind: "reload" });
+        pushLog(`后端连接：${f.title}`, "err");
       });
     return off;
   }, [checkEnv, pushLog]);
 
   async function run(method: string, label: string, opts?: { confirmText?: string; resetSteps?: boolean; params?: any }) {
     if (opts?.confirmText && !window.confirm(opts.confirmText)) return;
+    clearFailure();
     if (opts?.resetSteps) setSteps(STEPS.map(() => "pending"));
     setRunning(true);
     setLastResult("运行中…");
@@ -155,14 +206,22 @@ export default function App() {
     try {
       const r = await backendCall(method, opts?.params ?? {});
       const code = r?.exit_code;
-      const text = code === undefined || code === null ? "完成" : code === 0 ? "成功完成" : `退出码 ${code}`;
-      setLastResult(text);
-      pushLog(`${label}：${text}`, code === 0 || code === undefined ? "ok" : "err");
+      if (code !== undefined && code !== null && code !== 0) {
+        const f: FailureInfo = r?.failure ?? explainText(r?.output_tail ?? `${label} failed`);
+        applyFailure(f, { kind: "run", method, label, opts });
+        setLastResult(f.title);
+        pushLog(`${label}：${f.title}`, "err");
+        return r;
+      }
+      setLastResult(code === undefined || code === null ? "完成" : "成功完成");
+      pushLog(`${label}：完成`, "ok");
       if (r?.output_tail) pushLog(r.output_tail.split("\n").slice(-12).join("\n"));
       return r;
     } catch (err) {
-      setLastResult("调用失败");
-      pushLog(`${label} 调用失败：${err}`, "err");
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "run", method, label, opts });
+      setLastResult(f.title);
+      pushLog(`${label}：${f.title}`, "err");
       return null;
     } finally {
       setRunning(false);
@@ -177,7 +236,9 @@ export default function App() {
       setCubes(r.cubes ?? []);
       pushLog(`扫描 lut_cubes/：找到 ${r.count ?? 0} 个 .cube（numpy ${r.numpy_available ? "可用" : "不可用"}）`);
     } catch (err) {
-      pushLog(`扫描 LUT 失败：${err}`, "err");
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "lutScan" });
+      pushLog(`扫描滤镜文件：${f.title}`, "err");
     } finally {
       setLutBusy(false);
     }
@@ -189,32 +250,61 @@ export default function App() {
     pushLog(`—— LUT 转换（${mode}）——`);
     try {
       const r = await backendCall("lut_convert", { mode, ...params });
-      setLutResult(r);
-      pushLog(`LUT 转换完成：${r.output_path ?? ""}（${fmtSize(r.output_size)}，退出码 ${r.exit_code}）`,
-        r.exit_code === 0 ? "ok" : "err");
+      if (r.exit_code !== undefined && r.exit_code !== null && r.exit_code !== 0) {
+        const f: FailureInfo = r.failure ?? explainText(r.output_tail ?? "lut convert failed");
+        setLutResult({ error: f.title, failure: f });
+        applyFailure(f, { kind: "lutConvert", mode, params });
+        pushLog(`滤镜转换：${f.title}`, "err");
+      } else {
+        clearFailure();
+        setLutResult(r);
+        pushLog(`滤镜转换完成：${r.output_path ?? ""}（${fmtSize(r.output_size)}）`, "ok");
+      }
     } catch (err) {
-      setLutResult({ error: String(err) });
-      pushLog(`LUT 转换失败：${err}`, "err");
+      const f = explainText(String(err));
+      setLutResult({ error: f.title, failure: f });
+      applyFailure(f, { kind: "lutConvert", mode, params });
+      pushLog(`滤镜转换：${f.title}`, "err");
     } finally {
       setLutBusy(false);
     }
   }
 
   async function pickSingleCube() {
-    const picked = await pickFile(["cube"]);
-    if (picked) setSingleCube(picked);
-    else if (!isTauri()) pushLog("浏览器预览模式不能选择本机文件，请在 lut_cubes/ 放好 .cube 后用整包转换，或打开桌面应用选择文件。", "err");
+    try {
+      const picked = await pickFile(["cube"]);
+      if (picked) setSingleCube(picked);
+      else if (!isTauri()) pushLog("浏览器预览模式不能选择本机文件，请在 lut_cubes/ 放好 .cube 后用整包转换，或打开桌面应用选择文件。", "err");
+    } catch (err) {
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "pickCube" });
+      pushLog(`选择文件：${f.title}`, "err");
+    }
   }
 
   async function pickLutFolder() {
-    const picked = await pickFolder();
-    if (picked) setLutDirPath(picked);
-    else if (!isTauri()) pushLog("浏览器预览模式不能选择本机文件夹，请打开桌面应用。", "err");
+    try {
+      const picked = await pickFolder();
+      if (picked) setLutDirPath(picked);
+      else if (!isTauri()) pushLog("浏览器预览模式不能选择本机文件夹，请打开桌面应用。", "err");
+    } catch (err) {
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "pickFolder" });
+      pushLog(`选择文件夹：${f.title}`, "err");
+    }
   }
 
   // ---------- Shutter-sound workbench ----------
   async function pickAudio() {
-    const picked = await pickFile(["mp3", "wav"]);
+    let picked: string | null = null;
+    try {
+      picked = await pickFile(["mp3", "wav"]);
+    } catch (err) {
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "pickAudio" });
+      pushLog(`选择音频文件：${f.title}`, "err");
+      return;
+    }
     if (!picked) {
       if (!isTauri()) pushLog("浏览器预览模式不能选择本机文件，请打开桌面应用选择 MP3/WAV。", "err");
       return;
@@ -227,13 +317,21 @@ export default function App() {
       pushLog(`音频信息：${info.format ?? "?"} ${info.sample_rate ?? "?"} Hz ${info.channels ? `${info.channels} 声道 ` : ""}${info.duration_sec ?? "?"} 秒`);
     } catch (err) {
       setSfxProbe(null);
-      pushLog(`读取音频信息失败：${err}`, "err");
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "pickAudio" });
+      pushLog(`读取音频信息：${f.title}`, "err");
     }
   }
 
   async function pickOutDir() {
-    const picked = await pickFolder();
-    if (picked) setSfxOutDir(picked);
+    try {
+      const picked = await pickFolder();
+      if (picked) setSfxOutDir(picked);
+    } catch (err) {
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "pickFolder" });
+      pushLog(`选择输出文件夹：${f.title}`, "err");
+    }
   }
 
   async function convertSfx() {
@@ -253,11 +351,21 @@ export default function App() {
         gain_db: parseFloat(sfxGain) || 0,
         normalize: sfxNormalize,
       });
-      setSfxResult(r);
-      pushLog(`转换完成：${r.output_path}（${r.output_duration_sec} 秒，峰值 ${r.peak_in} → ${r.peak_out}）`, "ok");
+      if (r.exit_code !== undefined && r.exit_code !== null && r.exit_code !== 0) {
+        const f: FailureInfo = r.failure ?? explainText(r.output_tail ?? "sfx convert failed");
+        setSfxResult({ error: f.title, failure: f });
+        applyFailure(f, { kind: "sfxConvert" });
+        pushLog(`声音转换：${f.title}`, "err");
+      } else {
+        clearFailure();
+        setSfxResult(r);
+        pushLog(`转换完成：${r.output_path}（${r.output_duration_sec} 秒，峰值 ${r.peak_in} → ${r.peak_out}）`, "ok");
+      }
     } catch (err) {
-      setSfxResult({ error: String(err) });
-      pushLog(`转换失败：${err}`, "err");
+      const f = explainText(String(err));
+      setSfxResult({ error: f.title, failure: f });
+      applyFailure(f, { kind: "sfxConvert" });
+      pushLog(`声音转换：${f.title}`, "err");
     } finally {
       setSfxBusy(false);
     }
@@ -271,20 +379,31 @@ export default function App() {
       if (r?.parsed) {
         setCamStatus(r.parsed);
         const p = r.parsed;
-        pushLog(
-          p.connected
-            ? p.plugin === "running"
-              ? "相机状态：插件正在运行"
-              : "相机状态：插件还没装进相机"
-            : "相机状态：相机还没连上",
-          p.connected && p.plugin === "running" ? "ok" : "log",
-        );
+        if (r.exit_code !== undefined && r.exit_code !== null && r.exit_code !== 0) {
+          const f: FailureInfo = r.failure ?? explainText(r.output_tail ?? "status failed");
+          applyFailure(f, { kind: "camera" });
+          pushLog(`相机状态：${f.title}`, "err");
+        } else {
+          clearFailure();
+          pushLog(
+            p.connected
+              ? p.plugin === "running"
+                ? "相机状态：插件正在运行"
+                : "相机状态：插件还没装进相机"
+              : "相机状态：相机还没连上",
+            p.connected && p.plugin === "running" ? "ok" : "log",
+          );
+        }
       } else {
-        pushLog("相机状态：这次没有拿到结果，请插好数据线后重试", "err");
+        const f = explainText(r?.output_tail ?? "status failed");
+        applyFailure(f, { kind: "camera" });
+        pushLog(`相机状态：${f.title}`, "err");
       }
       return r;
     } catch (err) {
-      pushLog(`查询相机状态失败：${err}`, "err");
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "camera" });
+      pushLog(`相机状态：${f.title}`, "err");
       return null;
     } finally {
       setStatusBusy(false);
@@ -296,22 +415,44 @@ export default function App() {
     setStatusBusy(true);
     try {
       const r = await backendCall("lut_stat");
-      if (r?.parsed) {
+      if (r?.parsed && (r.exit_code === 0 || r.exit_code === undefined)) {
         setLutStatus(r.parsed);
+        clearFailure();
         pushLog(
           r.parsed.fl4_loaded ? "滤镜状态：滤镜模块已加载" : "滤镜状态：滤镜模块还没加载",
           r.parsed.fl4_loaded ? "ok" : "log",
         );
       } else {
-        pushLog("滤镜状态：这次没有拿到结果，请先确认插件已装好再重试", "err");
+        const f: FailureInfo = r?.failure ?? explainText(r?.output_tail ?? "lut-stat failed");
+        applyFailure(f, { kind: "lutstat" });
+        pushLog(`滤镜状态：${f.title}`, "err");
       }
       return r;
     } catch (err) {
-      pushLog(`查询 LUT 状态失败：${err}`, "err");
+      const f = explainText(String(err));
+      applyFailure(f, { kind: "lutstat" });
+      pushLog(`滤镜状态：${f.title}`, "err");
       return null;
     } finally {
       setStatusBusy(false);
     }
+  }
+
+  async function retryFailure() {
+    const r = lastRetry;
+    if (!r) return;
+    clearFailure();
+    if (r.kind === "camera") return refreshCameraStatus();
+    if (r.kind === "lutstat") return refreshLutStatus();
+    if (r.kind === "env") return checkEnv();
+    if (r.kind === "lutScan") return scanLut();
+    if (r.kind === "lutConvert") return convertLut(r.mode, r.params ?? {});
+    if (r.kind === "sfxConvert") return convertSfx();
+    if (r.kind === "pickCube") return pickSingleCube();
+    if (r.kind === "pickAudio") return pickAudio();
+    if (r.kind === "pickFolder") return pickLutFolder();
+    if (r.kind === "reload") { window.location.reload(); return; }
+    if (r.kind === "run") return run(r.method, r.label, r.opts);
   }
 
   function goto(view: View) {
@@ -471,6 +612,26 @@ export default function App() {
           </span>
         </header>
 
+        {failure && (
+          <section className="failure-card" role="alert">
+            <div className="failure-icon">!</div>
+            <div className="failure-body">
+              <h3>出了点问题：{failure.title}</h3>
+              <p>{failure.reason}</p>
+              <p className="failure-suggestion"><b>接下来怎么做：</b>{failure.suggestion}</p>
+              <div className="hero-actions">
+                {lastRetry && (
+                  <button type="button" className="btn primary" disabled={running || statusBusy || lutBusy || sfxBusy} onClick={retryFailure}>
+                    重试这一步
+                  </button>
+                )}
+                <button type="button" className="btn ghost" onClick={scrollToLogs}>看详细日志</button>
+                <button type="button" className="btn ghost" onClick={() => { setFailure(null); setLastRetry(null); }}>收起</button>
+              </div>
+            </div>
+          </section>
+        )}
+
         {view === "console" && (
           <>
             <section className="cards">
@@ -494,12 +655,9 @@ export default function App() {
             <section className="card panel">
               <div className="panel-head">
                 <h2>操作</h2>
-                <span className="panel-note">先点「环境检查」，再点演示或真机注入</span>
+                <span className="panel-note">先点「环境检查」，确认没问题后再点真机注入</span>
               </div>
               <div className="actions">
-                <button className="btn primary" disabled={running} onClick={() => run("demo", "演示完整注入流程", { resetSteps: true })}>
-                  演示一键注入（不连相机）
-                </button>
                 <button
                   className="btn danger"
                   disabled={running}
@@ -657,8 +815,12 @@ export default function App() {
 
             {lutResult && (
               <div className={`result-box ${lutResult.error ? "err" : "ok"}`}>
-                {lutResult.error ? `转换失败：${lutResult.error}` :
-                  `完成：${lutResult.output_path}（${fmtSize(lutResult.output_size)}）`}
+                {lutResult.error ? (
+                  <>
+                    <div>转换没成功：{lutResult.failure?.title ?? lutResult.error}</div>
+                    {lutResult.failure && <div className="muted">{lutResult.failure.reason} 接下来怎么做：{lutResult.failure.suggestion}</div>}
+                  </>
+                ) : `完成：${lutResult.output_path}（${fmtSize(lutResult.output_size)}）`}
                 {!lutResult.error && <div className="muted">接下来把生成的文件拷到 SD 卡 `/LUT/`，在相机菜单里点「刷新SD卡LUT包 → 切换 LUT 包」即可使用。</div>}
               </div>
             )}
@@ -730,7 +892,12 @@ export default function App() {
 
             {sfxResult && (
               <div className={`result-box ${sfxResult.error ? "err" : "ok"}`}>
-                {sfxResult.error ? `转换失败：${sfxResult.error}` : (
+                {sfxResult.error ? (
+                  <>
+                    <div>转换没成功：{sfxResult.failure?.title ?? sfxResult.error}</div>
+                    {sfxResult.failure && <div className="muted">{sfxResult.failure.reason} 接下来怎么做：{sfxResult.failure.suggestion}</div>}
+                  </>
+                ) : (
                   <>
                     <div>完成：{sfxResult.output_path}</div>
                     <div className="muted">
