@@ -68,6 +68,13 @@ from ram_loader.terminal_shell import shell_command  # noqa: E402
 # helper import (build_mem_writer / build_show_hex) before anything is deployed.
 deploy_ram._USB_IMPORT_ERR = None
 
+# deploy_ram's own pmca import pulls in usb.core (pyusb, not installed on Termux),
+# so its SonySenser* names were left as None. Restore the ones it calls at runtime
+# (check_camera_model -> SonySenserCamera) from the modules imported successfully above.
+deploy_ram.SonySenserCamera = SonySenserCamera
+deploy_ram.SonySenserDevice = SonySenserDevice
+deploy_ram.SonySenserAuthDevice = SonySenserAuthDevice
+
 SENSER_PID = 0x0336
 
 
@@ -239,7 +246,29 @@ def main(fd):
     deploy_ram.check_camera_model(device)
     so_path = ROOT / "prebuilt" / "demo_native_tab7_ram.so"
     print("STG6 so", so_path.stat().st_size)
-    rc = deploy_ram.cmd_deploy(camera_backend, sh, so_path, False)
+
+    # v3.x 的原生 4:3 画幅 / B门 14-bit RAW / 自定义 LUT / STAPLE 追踪增强
+    # 都依赖运行时内核模块 a7r3_fl4.ko。桌面端 one-click 默认 with_lut=True，
+    # 手机端此前没传这个参数，所以这些菜单项会显示"功能当前被禁止"。
+    lut_ko = ROOT / "build" / "a7r3_fl4.ko"
+    if not lut_ko.is_file():
+        lut_ko = ROOT / "prebuilt" / "a7r3_fl4.ko"
+    lut_bundle = ROOT / "prebuilt" / "default-18.bin"
+    skip_lut = os.environ.get("A7R3_NO_LUT", "").strip().lower() in ("1", "true", "yes")
+    if lut_ko.is_file() and not skip_lut:
+        print("STG7 lut", lut_ko.stat().st_size,
+              lut_bundle.stat().st_size if lut_bundle.is_file() else 0)
+        rc = deploy_ram.cmd_deploy(
+            camera_backend, sh, so_path, False,
+            with_lut=True,
+            lut_ko=lut_ko,
+            lut_bundle=lut_bundle if lut_bundle.is_file() else None,
+        )
+    else:
+        print("[!] 未加载 LUT 内核模块 (prebuilt/a7r3_fl4.ko 缺失请先 git pull，"
+              "或设置了 A7R3_NO_LUT)：仅部署用户态插件")
+        rc = deploy_ram.cmd_deploy(camera_backend, sh, so_path, False)
+    print("MODS:", sh("/bin/busybox grep a7r3_fl4 /proc/modules 2>/dev/null || echo '(a7r3_fl4 not loaded)'"))
     print("DEPLOY_RC", rc)
     return rc
 

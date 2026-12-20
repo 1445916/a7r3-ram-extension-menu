@@ -91,6 +91,13 @@ inject
 若相机已在服务模式（列出 2 个设备），会跳过第 2 步直接部署，
 所以中途失败后重敲一次 `inject` 即可续跑。
 
+> **v3.x 内核增强（自定义 LUT / 原生 4:3 画幅 / B门 14-bit RAW / STAPLE 追踪）**：
+> `m2_deploy.py` 会像桌面端 `one-click` 一样自动上传并加载 `a7r3_fl4.ko`
+> （优先 `build/a7r3_fl4.ko`，否则 `prebuilt/a7r3_fl4.ko`），并把内置 18 组风格包
+> `prebuilt/default-18.bin` 上传为 `/tmp_bt/a7r3_looks.bin`。
+> 这些文件需随仓库 `git pull` 到最新版；若 `prebuilt/a7r3_fl4.ko` 缺失，脚本会打印提示并只部署用户态插件。
+> 不想加载内核模块时可用 `A7R3_NO_LUT=1 inject` 跳过（此时上述四项会保持“当前被禁止”的置灰状态）。
+
 ### 成功标志
 
 ```
@@ -99,8 +106,12 @@ STG3 device ok
   probe_out 'PING\n'
 STG5 TERMINAL_READY
   pid_im '158\n'
-STG6 so 117592
+STG6 so 466772
+STG7 lut 40800 38832
+[+] 已上传 /tmp_bt/a7r3_looks.bin (38832 bytes)
+[+] insmod /tmp_bt/a7r3_fl4.ko 成功 (40800 bytes)
 [+] dlopen(/tmp_bt/addon_ram.so) -> handle=0x...
+MODS: a7r3_fl4 ...
 DEPLOY_RC 0
 ```
 
@@ -121,6 +132,8 @@ DEPLOY_RC 0
 | `missing tool: ld.lld` | 未装 lld | `pkg install lld` |
 | `case 2 MISMATCH` | 链接器没有应用加载地址 | 确认 `lld` 版本，或提交 issue 附 `exp`/`got` |
 | 结尾 `AssertionError ... __finalize__` | python-libusb1 退出回收的已知噪音 | 可忽略，不影响结果 |
+| 菜单里 4:3 / B门 14-bit RAW / 自定义 LUT / STAPLE 显示“功能当前被禁止”或置灰 | 未加载 `a7r3_fl4.ko` 内核模块（这四项依赖它） | 确认 `prebuilt/a7r3_fl4.ko` 与 `prebuilt/default-18.bin` 存在；重跑 `inject`，输出中应有 `STG7 lut ...`、`insmod /tmp_bt/a7r3_fl4.ko 成功` 与 `MODS: a7r3_fl4` |
+| `check_camera_model` 报 `'NoneType' object is not callable` | Termux 没装 pyusb，`deploy_ram` 顶部导入 pmca 失败后把 `SonySenserCamera` 等置为 `None` | 本版本已在 `m2_deploy.py` 里用导入成功的类恢复 `deploy_ram.SonySenserCamera/SonySenserDevice/SonySenserAuthDevice` |
 
 ---
 
