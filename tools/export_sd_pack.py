@@ -216,7 +216,7 @@ def main() -> int:
     if plugin_src.stat().st_size >= LEGACY_LOADER_PLUGIN_LIMIT:
         print(
             f"[!] Note: PLUGIN.SO is {plugin_src.stat().st_size} B (>= 512 KiB). "
-            "Requires the upgraded /etc/A7R3PRE.SO (2 MiB mmap cap, sha256 4fc6e427...); "
+            "Requires the upgraded /etc/A7R3PRE.SO (2 MiB mmap cap, sha256 bdc0cf60...); "
             "legacy 512 KiB loader (ec8eda0e...) will reject it."
         )
     check_arm_elf(fl4_src, 1, KMOD_MIN_BYTES, KMOD_MAX_BYTES, "FL4.KO")           # ET_REL=1
