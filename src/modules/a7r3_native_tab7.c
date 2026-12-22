@@ -2988,7 +2988,12 @@ int a7r3_native_tab7_install(void)
         return -3;
     }
     g_orig_text_setstr_got = *text_slot;
-    g_real_text_setstr_id = (text_setstr_id_fn)(obj_base + LIBOBJ_TEXT_SETSTR_ID_REAL);
+    /* Chain prior TextSprite::SetString hook (e.g. A7R3PRE.SO renaming CertificationLogo). */
+    if (g_orig_text_setstr_got != 0UL &&
+        g_orig_text_setstr_got != (unsigned long)(uintptr_t)&tab7_text_setstr_hook)
+        g_real_text_setstr_id = (text_setstr_id_fn)g_orig_text_setstr_got;
+    else
+        g_real_text_setstr_id = (text_setstr_id_fn)(obj_base + LIBOBJ_TEXT_SETSTR_ID_REAL);
     g_real_text_setstr_cstr = (text_setstr_cstr_fn)(obj_base + LIBOBJ_TEXT_SETSTR_CSTR_REAL);
     a7r3_dsb();
     *text_slot = (unsigned long)(uintptr_t)&tab7_text_setstr_hook;
