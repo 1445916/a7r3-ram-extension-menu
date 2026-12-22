@@ -112,10 +112,12 @@ static volatile a7r3_key_intercept_cb g_panel_cb;
 static volatile a7r3_key_intercept_cb g_shortcut_cb;
 static volatile a7r3_key_intercept_cb g_pbwave_key_cb;
 static volatile a7r3_key_intercept_cb g_fbview_cb;
+static volatile a7r3_key_intercept_cb g_dexp_key_cb;
 static volatile a7r3_key_intercept_cb g_radial_cb;
 static volatile a7r3_key_raw_cb g_radial_raw_cb;
 static volatile a7r3_key_raw_cb g_ev_hold_cb;
 static volatile a7r3_touch_intercept_cb g_touch_intercept_cb;
+static volatile a7r3_touch_intercept_cb g_dexp_touch_cb;
 static unsigned g_ti_last_w1;
 static volatile unsigned g_ext_code;
 static volatile unsigned g_ext_status;
@@ -321,6 +323,16 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                     return rc;
                 }
             }
+            if (!is_pass && g_dexp_key_cb) {
+                a7r3_key_intercept_cb dcb = g_dexp_key_cb;
+                if (dcb(w[0], w[2])) {
+                    if (g_osal_free_msg) {
+                        g_osal_free_msg(qid, msg);
+                        continue;
+                    }
+                    return rc;
+                }
+            }
             if (!is_pass && g_fbview_cb) {
                 a7r3_key_intercept_cb fcb = g_fbview_cb;
                 if (fcb(w[0], w[2])) {
@@ -404,6 +416,26 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                 tp_now = a7r3_now_ms();
                 g_last_tp_raw_w0 = w[0];
                 g_last_real_touch_ms = tp_now;
+            }
+            if (g_dexp_touch_cb && tp_ok) {
+                a7r3_touch_intercept_cb dcb = g_dexp_touch_cb;
+                int phase, tx = 0, ty = 0;
+                unsigned raw;
+                if ((w[2] == 1u || w[2] == 2u) && w[1] != 0xffffffffu) {
+                    g_ti_last_w1 = w[1];
+                    raw = w[1];
+                    phase = (w[2] == 1u) ? 1 : 2;
+                } else {
+                    raw = (w[2] == 0u && w[1] != 0xffffffffu && w[1] != 0u) ? w[1] : g_ti_last_w1;
+                    phase = 0;
+                }
+                calibrate_touch(raw, &tx, &ty);
+                if (dcb && dcb(tx, ty, phase, tp_now)) {
+                    if (g_osal_free_msg) {
+                        g_osal_free_msg(qid, msg);
+                        continue;
+                    }
+                }
             }
             if (g_swallow_touch) {
                 unsigned h = g_tp_head;
@@ -736,10 +768,12 @@ void a7r3_input_remove(void)
     g_shortcut_cb = NULL;
     g_pbwave_key_cb = NULL;
     g_fbview_cb = NULL;
+    g_dexp_key_cb = NULL;
     g_radial_cb = NULL;
     g_radial_raw_cb = NULL;
     g_ev_hold_cb = NULL;
     g_touch_intercept_cb = NULL;
+    g_dexp_touch_cb = NULL;
     a7r3_dsb();
     if (g_get_phy_got) {
         *g_get_phy_got = g_orig_get_phy_got;
@@ -921,6 +955,12 @@ void a7r3_input_set_fbview_cb(a7r3_key_intercept_cb cb)
     a7r3_dsb();
 }
 
+void a7r3_input_set_dexp_key_cb(a7r3_key_intercept_cb cb)
+{
+    g_dexp_key_cb = cb;
+    a7r3_dsb();
+}
+
 void a7r3_input_set_radial_key_cb(a7r3_key_intercept_cb cb)
 {
     g_radial_cb = cb;
@@ -942,6 +982,12 @@ void a7r3_input_set_ev_hold_cb(a7r3_key_raw_cb cb)
 void a7r3_input_set_touch_intercept_cb(a7r3_touch_intercept_cb cb)
 {
     g_touch_intercept_cb = cb;
+    a7r3_dsb();
+}
+
+void a7r3_input_set_dexp_touch_cb(a7r3_touch_intercept_cb cb)
+{
+    g_dexp_touch_cb = cb;
     a7r3_dsb();
 }
 

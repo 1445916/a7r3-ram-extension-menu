@@ -22,6 +22,7 @@
 #include "a7r3_long_exp.h"
 #include "a7r3_perf_fix.h"
 #include "a7r3_rear_lcd60.h"
+#include "a7r3_double_exp.h"
 #include "a7r3_config.h"
 #include "a7r3_sys.h"
 
@@ -148,7 +149,15 @@
 #define PROC_ID_EXT_REC_FRAME        0x7f49
 #define PROC_ID_EXT_VID_CHROMA       0x7f4a
 #define PROC_ID_EXT_LV_WAVE          0x7f4b
-#define PROC_ID_EXT_MAX              0x7f4f
+#define PROC_ID_EXT_DEXP_SUBMENU     0x7f50
+#define PROC_ID_EXT_DEXP_ENABLE      0x7f51
+#define PROC_ID_EXT_DEXP_BLEND       0x7f52
+#define PROC_ID_EXT_DEXP_GHOST       0x7f53
+#define PROC_ID_EXT_DEXP_QUALITY     0x7f54
+#define PROC_ID_EXT_DEXP_CLEAR       0x7f55
+#define PROC_ID_EXT_DEXP_BROWSE      0x7f56
+#define PROC_ID_EXT_DEXP_HIDEKEY     0x7f57
+#define PROC_ID_EXT_MAX              0x7f5f
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -361,6 +370,27 @@
 #define STR_SYN_LVWAVE_PARADE     0x7f0104d3u
 #define STR_SYN_LVWAVE_WAVEVEC    0x7f0104d4u
 #define STR_SYN_LVWAVE_FALSECOLOR 0x7f0104d5u
+#define STR_SYN_DEXP_SUB_T        0x7f010500u
+#define STR_SYN_DEXP_SUB_G        0x7f010501u
+#define STR_SYN_DEXP_EN_T         0x7f010502u
+#define STR_SYN_DEXP_EN_G         0x7f010503u
+#define STR_SYN_DEXP_BLEND_T      0x7f010504u
+#define STR_SYN_DEXP_BLEND_G      0x7f010505u
+#define STR_SYN_DEXP_GHOST_T      0x7f010506u
+#define STR_SYN_DEXP_GHOST_G      0x7f010507u
+#define STR_SYN_DEXP_QUAL_T       0x7f010508u
+#define STR_SYN_DEXP_QUAL_G       0x7f010509u
+#define STR_SYN_DEXP_CLR_T        0x7f01050au
+#define STR_SYN_DEXP_CLR_G        0x7f01050bu
+#define STR_SYN_DEXP_BR_T         0x7f01050cu
+#define STR_SYN_DEXP_BR_G         0x7f01050du
+#define STR_SYN_DEXP_HK_T         0x7f01050eu
+#define STR_SYN_DEXP_HK_G         0x7f01050fu
+#define STR_SYN_DEXP_EN_BASE      0x7f010510u /* 2 items: 关/开 */
+#define STR_SYN_DEXP_BLEND_BASE   0x7f010514u /* 5 items */
+#define STR_SYN_DEXP_GHOST_BASE   0x7f010520u /* 4 items */
+#define STR_SYN_DEXP_QUAL_BASE    0x7f010528u /* 3 items */
+#define STR_SYN_DEXP_HK_BASE      0x7f010530u /* 6 items */
 #define STR_SYN_RADIAL_SHORTCUT_T 0x7f0104e0u
 #define STR_SYN_RADIAL_SHORTCUT_G 0x7f0104e1u
 
@@ -532,6 +562,12 @@ static const struct cmn_setting_props g_subpage_props = { g_subpage_recs, 1 };
 DECL_SUBMENU_ITEM(g_sub_lut_root,  STR_SYN_LUT_SUB_T,  STR_SYN_LUT_SUB_G,  PROC_ID_EXT_LUT_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_sfx_root,  STR_SYN_SFX_SUB_T,  STR_SYN_SFX_SUB_G,  PROC_ID_EXT_SFX_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_fb_root,   STR_SYN_FB_SUB_T,   STR_SYN_FB_SUB_G,   PROC_ID_EXT_FB_SUBMENU)
+DECL_SUBMENU_ITEM(g_sub_dexp_root, STR_SYN_DEXP_SUB_T, STR_SYN_DEXP_SUB_G, PROC_ID_EXT_DEXP_SUBMENU)
+DECL_TOGGLE_ITEM(g_dexp_en,        STR_SYN_DEXP_EN_T,  STR_SYN_DEXP_EN_G,  PROC_ID_EXT_DEXP_ENABLE)
+DECL_TOGGLE_ITEM(g_dexp_blend,     STR_SYN_DEXP_BLEND_T, STR_SYN_DEXP_BLEND_G, PROC_ID_EXT_DEXP_BLEND)
+DECL_TOGGLE_ITEM(g_dexp_ghost,     STR_SYN_DEXP_GHOST_T, STR_SYN_DEXP_GHOST_G, PROC_ID_EXT_DEXP_GHOST)
+DECL_TOGGLE_ITEM(g_dexp_qual,      STR_SYN_DEXP_QUAL_T,  STR_SYN_DEXP_QUAL_G,  PROC_ID_EXT_DEXP_QUALITY)
+DECL_TOGGLE_ITEM(g_dexp_hk,        STR_SYN_DEXP_HK_T,    STR_SYN_DEXP_HK_G,    PROC_ID_EXT_DEXP_HIDEKEY)
 DECL_SUBMENU_ITEM(g_sub_vid_root,  STR_SYN_VID_SUB_T,  STR_SYN_VID_SUB_G,  PROC_ID_EXT_VID_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_dcal_root, STR_SYN_DCAL_SUB_T, STR_SYN_DCAL_SUB_G, PROC_ID_EXT_DCAL_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_pbe_root,  STR_SYN_PBE_SUB_T,  STR_SYN_PBE_SUB_G,  PROC_ID_EXT_PBE_SUBMENU)
@@ -585,6 +621,8 @@ DECL_TOGGLE_ITEM(g_p4_lut_sh,   STR_SYN_LUT_SH_T,   STR_SYN_LUT_SH_G,   PROC_ID_
 DECL_TOGGLE_ITEM(g_p4_lut_pack, STR_SYN_LUT_PACK_T, STR_SYN_LUT_PACK_G, PROC_ID_EXT_LUT_PACK)
 
 DECL_EXEC_ITEM  (g_fb_start,    STR_SYN_FB_START_T, STR_SYN_FB_START_G, PROC_ID_EXT_FB_START)
+DECL_EXEC_ITEM  (g_dexp_clr,    STR_SYN_DEXP_CLR_T, STR_SYN_DEXP_CLR_G, PROC_ID_EXT_DEXP_CLEAR)
+DECL_EXEC_ITEM  (g_dexp_br,     STR_SYN_DEXP_BR_T,  STR_SYN_DEXP_BR_G,  PROC_ID_EXT_DEXP_BROWSE)
 DECL_TOGGLE_ITEM(g_fb_shots,    STR_SYN_FB_SHOTS_T, STR_SYN_FB_SHOTS_G, PROC_ID_EXT_FB_SHOTS)
 DECL_TOGGLE_ITEM(g_fb_step,     STR_SYN_FB_STEP_T,  STR_SYN_FB_STEP_G,  PROC_ID_EXT_FB_STEP)
 DECL_TOGGLE_ITEM(g_fb_dir,      STR_SYN_FB_DIR_T,   STR_SYN_FB_DIR_G,   PROC_ID_EXT_FB_DIR)
@@ -961,9 +999,44 @@ static struct cmn_setting_props g_lexp_opt_props[A7R3_LEXP_PRESET_COUNT];
 static struct cmn_setting_node g_lexp_opt_nodes[A7R3_LEXP_PRESET_COUNT];
 static void *g_lexp_opt_ptrs[A7R3_LEXP_PRESET_COUNT];
 
-static struct cmn_setting_node g_p4_nodes[5];
-static void *g_p4_ptrs[5] = {
-    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2], &g_p4_nodes[3], &g_p4_nodes[4]
+static struct cmn_setting_prop_rec g_dexp_en_opt_recs[2][8];
+static struct cmn_setting_props    g_dexp_en_opt_props[2];
+static struct cmn_setting_node     g_dexp_en_nodes[2];
+static void *g_dexp_en_ptrs[2];
+
+static struct cmn_setting_prop_rec g_dexp_blend_opt_recs[A7R3_DEXP_BLEND_COUNT][8];
+static struct cmn_setting_props    g_dexp_blend_opt_props[A7R3_DEXP_BLEND_COUNT];
+static struct cmn_setting_node     g_dexp_blend_nodes[A7R3_DEXP_BLEND_COUNT];
+static void *g_dexp_blend_ptrs[A7R3_DEXP_BLEND_COUNT];
+
+static struct cmn_setting_prop_rec g_dexp_ghost_opt_recs[A7R3_DEXP_GHOST_COUNT][8];
+static struct cmn_setting_props    g_dexp_ghost_opt_props[A7R3_DEXP_GHOST_COUNT];
+static struct cmn_setting_node     g_dexp_ghost_nodes[A7R3_DEXP_GHOST_COUNT];
+static void *g_dexp_ghost_ptrs[A7R3_DEXP_GHOST_COUNT];
+
+static struct cmn_setting_prop_rec g_dexp_qual_opt_recs[A7R3_DEXP_QUAL_COUNT][8];
+static struct cmn_setting_props    g_dexp_qual_opt_props[A7R3_DEXP_QUAL_COUNT];
+static struct cmn_setting_node     g_dexp_qual_nodes[A7R3_DEXP_QUAL_COUNT];
+static void *g_dexp_qual_ptrs[A7R3_DEXP_QUAL_COUNT];
+
+static struct cmn_setting_prop_rec g_dexp_hk_opt_recs[A7R3_DEXP_HKEY_COUNT][8];
+static struct cmn_setting_props    g_dexp_hk_opt_props[A7R3_DEXP_HKEY_COUNT];
+static struct cmn_setting_node     g_dexp_hk_nodes[A7R3_DEXP_HKEY_COUNT];
+static void *g_dexp_hk_ptrs[A7R3_DEXP_HKEY_COUNT];
+
+static struct cmn_setting_node g_sub_dexp_nodes[7];
+static void *g_sub_dexp_ptrs[7] = {
+    &g_sub_dexp_nodes[0], &g_sub_dexp_nodes[1], &g_sub_dexp_nodes[2],
+    &g_sub_dexp_nodes[3], &g_sub_dexp_nodes[4], &g_sub_dexp_nodes[5],
+    &g_sub_dexp_nodes[6]
+};
+static struct cmn_setting_node g_sub_dexp_page;
+static void *g_sub_dexp_page_ptrs[1] = { &g_sub_dexp_page };
+
+static struct cmn_setting_node g_p4_nodes[6];
+static void *g_p4_ptrs[6] = {
+    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2],
+    &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5]
 };
 
 /* 相册显示增强二级菜单：相册焦点 + 波形图 */
@@ -1274,6 +1347,21 @@ static void build_native_tree_nodes(unsigned node_vptr)
     init_seq_opt_table(node_vptr, g_ev_hold_opt_recs, g_ev_hold_opt_props,
                        g_ev_hold_opt_nodes, g_ev_hold_opt_ptrs,
                        A7R3_EV_HOLD_COUNT, STR_SYN_EV_HOLD_BASE, STR_SYN_EV_HOLD_G);
+    init_seq_opt_table(node_vptr, g_dexp_en_opt_recs, g_dexp_en_opt_props,
+                       g_dexp_en_nodes, g_dexp_en_ptrs,
+                       2, STR_SYN_DEXP_EN_BASE, STR_SYN_DEXP_EN_G);
+    init_seq_opt_table(node_vptr, g_dexp_blend_opt_recs, g_dexp_blend_opt_props,
+                       g_dexp_blend_nodes, g_dexp_blend_ptrs,
+                       A7R3_DEXP_BLEND_COUNT, STR_SYN_DEXP_BLEND_BASE, STR_SYN_DEXP_BLEND_G);
+    init_seq_opt_table(node_vptr, g_dexp_ghost_opt_recs, g_dexp_ghost_opt_props,
+                       g_dexp_ghost_nodes, g_dexp_ghost_ptrs,
+                       A7R3_DEXP_GHOST_COUNT, STR_SYN_DEXP_GHOST_BASE, STR_SYN_DEXP_GHOST_G);
+    init_seq_opt_table(node_vptr, g_dexp_qual_opt_recs, g_dexp_qual_opt_props,
+                       g_dexp_qual_nodes, g_dexp_qual_ptrs,
+                       A7R3_DEXP_QUAL_COUNT, STR_SYN_DEXP_QUAL_BASE, STR_SYN_DEXP_QUAL_G);
+    init_seq_opt_table(node_vptr, g_dexp_hk_opt_recs, g_dexp_hk_opt_props,
+                       g_dexp_hk_nodes, g_dexp_hk_ptrs,
+                       A7R3_DEXP_HKEY_COUNT, STR_SYN_DEXP_HK_BASE, STR_SYN_DEXP_HK_G);
 
     /* Page 1: Live-view, playback, and input enhancements */
     zero_node(&g_p1_nodes[0], node_vptr, g_dh_opt_ptrs,       2,                  &g_p1_dual_props);
@@ -1304,7 +1392,18 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p4_nodes[1], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_p4_cfg_auto_props);
     zero_node(&g_p4_nodes[2], node_vptr, NULL,                0, &g_p4_cfg_save_props);
     zero_node(&g_p4_nodes[3], node_vptr, g_radial_key_ptrs,   A7R3_RADIAL_SHORTCUT_COUNT, &g_p4_radial_key_props);
-    zero_node(&g_p4_nodes[4], node_vptr, NULL,                0, &g_p2_rst_props);
+    zero_node(&g_p4_nodes[4], node_vptr, NULL,                 0, &g_p2_rst_props);
+    zero_node(&g_p4_nodes[5], node_vptr, g_sub_dexp_page_ptrs, 1, &g_sub_dexp_root_props);
+
+    /* Sub-menu: In-camera double exposure (JPEG-only pure-C codec) */
+    zero_node(&g_sub_dexp_nodes[0], node_vptr, g_dexp_en_ptrs,    2,                     &g_dexp_en_props);
+    zero_node(&g_sub_dexp_nodes[1], node_vptr, g_dexp_blend_ptrs, A7R3_DEXP_BLEND_COUNT, &g_dexp_blend_props);
+    zero_node(&g_sub_dexp_nodes[2], node_vptr, g_dexp_ghost_ptrs, A7R3_DEXP_GHOST_COUNT, &g_dexp_ghost_props);
+    zero_node(&g_sub_dexp_nodes[3], node_vptr, g_dexp_qual_ptrs,  A7R3_DEXP_QUAL_COUNT,  &g_dexp_qual_props);
+    zero_node(&g_sub_dexp_nodes[4], node_vptr, g_dexp_hk_ptrs,    A7R3_DEXP_HKEY_COUNT,  &g_dexp_hk_props);
+    zero_node(&g_sub_dexp_nodes[5], node_vptr, NULL,              0,                     &g_dexp_br_props);
+    zero_node(&g_sub_dexp_nodes[6], node_vptr, NULL,              0,                     &g_dexp_clr_props);
+    zero_node(&g_sub_dexp_page,     node_vptr, g_sub_dexp_ptrs,   7,                     &g_subpage_props);
 
     /* Sub-menu 4: Video high-bitrate, 1080p oversampling, Movie NR & DCV Soft */
     zero_node(&g_sub_vid_p1_nodes[0], node_vptr, g_vid_en_opt_ptrs,  2,                        &g_vid_en_props);
@@ -1398,7 +1497,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
-    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 5, &g_page4_props);
+    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 6, &g_page4_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 4, &g_tab7_props);
 }
@@ -1561,6 +1660,19 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     static const char *const ev_hold_labels[A7R3_EV_HOLD_COUNT] = {
         "关闭", "长按 Fn", "长按 MENU", "长按 C1", "长按 C2", "长按 C3", "长按 C4", "长按 AEL", "长按 录像键"
     };
+    static const char *const dexp_en_labels[2] = { "关", "开" };
+    static const char *const dexp_blend_labels[A7R3_DEXP_BLEND_COUNT] = {
+        "平均 (Average)", "叠加 (Add)", "滤色 (Screen)", "变亮 (Lighten)", "变暗 (Darken)"
+    };
+    static const char *const dexp_ghost_labels[A7R3_DEXP_GHOST_COUNT] = {
+        "关", "25%", "40%", "55%"
+    };
+    static const char *const dexp_qual_labels[A7R3_DEXP_QUAL_COUNT] = {
+        "标准 (85)", "精细 (92)", "超精细 (96)"
+    };
+    static const char *const dexp_hk_labels[A7R3_DEXP_HKEY_COUNT] = {
+        "关", "C1", "C2", "C3", "C4(删)", "AEL"
+    };
 
     if (res_id >= STR_SYN_SFX_ITEM_BASE &&
         res_id < STR_SYN_SFX_ITEM_BASE + A7R3_SFX_MAX_TOTAL) {
@@ -1633,6 +1745,20 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     if (res_id >= STR_SYN_VID_CHROMA_BASE &&
         res_id < STR_SYN_VID_CHROMA_BASE + (unsigned)A7R3_VID_CHROMA_OPT_COUNT)
         return vid_chroma_labels[res_id - STR_SYN_VID_CHROMA_BASE];
+    if (res_id >= STR_SYN_DEXP_EN_BASE && res_id < STR_SYN_DEXP_EN_BASE + 2u)
+        return dexp_en_labels[res_id - STR_SYN_DEXP_EN_BASE];
+    if (res_id >= STR_SYN_DEXP_BLEND_BASE &&
+        res_id < STR_SYN_DEXP_BLEND_BASE + (unsigned)A7R3_DEXP_BLEND_COUNT)
+        return dexp_blend_labels[res_id - STR_SYN_DEXP_BLEND_BASE];
+    if (res_id >= STR_SYN_DEXP_GHOST_BASE &&
+        res_id < STR_SYN_DEXP_GHOST_BASE + (unsigned)A7R3_DEXP_GHOST_COUNT)
+        return dexp_ghost_labels[res_id - STR_SYN_DEXP_GHOST_BASE];
+    if (res_id >= STR_SYN_DEXP_QUAL_BASE &&
+        res_id < STR_SYN_DEXP_QUAL_BASE + (unsigned)A7R3_DEXP_QUAL_COUNT)
+        return dexp_qual_labels[res_id - STR_SYN_DEXP_QUAL_BASE];
+    if (res_id >= STR_SYN_DEXP_HK_BASE &&
+        res_id < STR_SYN_DEXP_HK_BASE + (unsigned)A7R3_DEXP_HKEY_COUNT)
+        return dexp_hk_labels[res_id - STR_SYN_DEXP_HK_BASE];
     if (res_id >= STR_SYN_VID_PRESET_BASE && res_id <= 0x7f0103ffu)
         return a7r3_video_mod_lookup_utf8(res_id);
     if (res_id >= STR_SYN_EV_HOLD_BASE &&
@@ -1926,6 +2052,32 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_LVWAVE_PARADE:     return "实时 RGB 分量图";
     case STR_SYN_LVWAVE_WAVEVEC:    return "实时波形 + 矢量图";
     case STR_SYN_LVWAVE_FALSECOLOR: return "实时伪色曝光图";
+    case STR_SYN_DEXP_SUB_T:        return "机内双重曝光";
+    case STR_SYN_DEXP_SUB_G:        return "仅合成 JPEG（保留 RAW）；仅在单拍且开启 JPEG 时允许启用，纯 C 软解软编零重启风险";
+    case STR_SYN_DEXP_EN_T:         return "双重曝光开关";
+    case STR_SYN_DEXP_EN_G: {
+        int reason = 0;
+        if (a7r3_dexp_get_state() == A7R3_DEXP_ST_WAIT_SHOT2) return "已拍第1张，正在显示重影，请拍第2张合成";
+        if (a7r3_dexp_get_state() == A7R3_DEXP_ST_BUSY)       return "正在软解/合成 JPEG，请稍候...";
+        if (!a7r3_dexp_can_enable(&reason)) {
+            if (reason == A7R3_DEXP_GATE_DRIVE)   return "不可用：请先切换到单拍模式";
+            if (reason == A7R3_DEXP_GATE_NO_JPEG) return "不可用：当前为纯 RAW，请开启 JPEG";
+            return "不可用：模块未就绪";
+        }
+        return "拍第1张后自动叠加重影，拍第2张生成 DXP_XXXX.JPG";
+    }
+    case STR_SYN_DEXP_BLEND_T:      return "混合模式";
+    case STR_SYN_DEXP_BLEND_G:      return "选择两张 JPEG 的 32 位整数 SWAR 混合方式（Add/Screen 自动保持色度中性）";
+    case STR_SYN_DEXP_GHOST_T:      return "重影透明度";
+    case STR_SYN_DEXP_GHOST_G:      return "拍摄第2张时在取景画面叠加的第1张半透明参考图透明度";
+    case STR_SYN_DEXP_QUAL_T:       return "合成 JPEG 画质";
+    case STR_SYN_DEXP_QUAL_G:       return "输出 DXP_XXXX.JPG 的压缩质量（保留第1张 EXIF，不覆盖原图与 RAW）";
+    case STR_SYN_DEXP_CLR_T:        return "清除第1张";
+    case STR_SYN_DEXP_CLR_G:        return "放弃当前缓存的第1张并释放 84 MB 内存，重新开始";
+    case STR_SYN_DEXP_BR_T:         return "查看合成图";
+    case STR_SYN_DEXP_BR_G:         return "打开微型浏览器查看双重曝光合成的 JPEG（也可点击取景浮窗直接进入）";
+    case STR_SYN_DEXP_HK_T:         return "长按隐藏叠影";
+    case STR_SYN_DEXP_HK_G:         return "按住此键暂时隐藏第1张重影便于构图，松开恢复显示";
     case STR_SYN_RADIAL_SHORTCUT_T: return "圆盘菜单快捷键";
     case STR_SYN_RADIAL_SHORTCUT_G: return "设置在取景器长按哪个按键呼出圆盘菜单（Fn/MENU/C1~C4，长按 0.45s）";
     case STR_SYN_LEXP_T:       return "扩展长曝档位";
@@ -1983,7 +2135,7 @@ static int tab7_popup_open_hook(void *popup, void *open_info, void *node)
 __attribute__((noinline))
 static void tab7_text_setstr_hook(void *sprite, unsigned res_id)
 {
-    if (res_id >= STR_SYN_BASE && res_id <= 0x7f0104ffu && g_real_text_setstr_cstr) {
+    if (res_id >= STR_SYN_BASE && res_id <= 0x7f0105ffu && g_real_text_setstr_cstr) {
         const char *utf8 = lookup_synthetic_utf8(res_id);
         if (utf8) {
             g_text_hits++;
@@ -2118,6 +2270,21 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
             return 1;
         case PROC_ID_EXT_LV_WAVE:
             *out_val = a7r3_lv_wave_get_mode();
+            return 1;
+        case PROC_ID_EXT_DEXP_ENABLE:
+            *out_val = a7r3_dexp_get_enabled() ? 1 : 0;
+            return 1;
+        case PROC_ID_EXT_DEXP_BLEND:
+            *out_val = a7r3_dexp_get_blend_mode();
+            return 1;
+        case PROC_ID_EXT_DEXP_GHOST:
+            *out_val = a7r3_dexp_get_ghost_idx();
+            return 1;
+        case PROC_ID_EXT_DEXP_QUALITY:
+            *out_val = a7r3_dexp_get_quality_idx();
+            return 1;
+        case PROC_ID_EXT_DEXP_HIDEKEY:
+            *out_val = a7r3_dexp_get_hide_key();
             return 1;
         case PROC_ID_EXT_RADIAL_SHORTCUT:
             *out_val = a7r3_radial_menu_get_shortcut();
@@ -2316,6 +2483,21 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             break;
         case PROC_ID_EXT_LV_WAVE:
             a7r3_lv_wave_set_mode(val);
+            break;
+        case PROC_ID_EXT_DEXP_ENABLE:
+            a7r3_dexp_set_enabled(val == 1 ? 1 : 0);
+            break;
+        case PROC_ID_EXT_DEXP_BLEND:
+            a7r3_dexp_set_blend_mode(val);
+            break;
+        case PROC_ID_EXT_DEXP_GHOST:
+            a7r3_dexp_set_ghost_idx(val);
+            break;
+        case PROC_ID_EXT_DEXP_QUALITY:
+            a7r3_dexp_set_quality_idx(val);
+            break;
+        case PROC_ID_EXT_DEXP_HIDEKEY:
+            a7r3_dexp_set_hide_key(val);
             break;
         case PROC_ID_EXT_MENU_TOUCH:
             a7r3_menu_touch_set_enabled(val == 0 ? 1 : 0);
@@ -2693,6 +2875,12 @@ static int mgr_exec_hook(void *mgr, int proc_id)
         case PROC_ID_EXT_DCAL_LIVE:
             a7r3_display_cal_request_open_from_menu();
             return 1;
+        case PROC_ID_EXT_DEXP_CLEAR:
+            a7r3_dexp_cancel_shot1();
+            return 1;
+        case PROC_ID_EXT_DEXP_BROWSE:
+            a7r3_dexp_request_open_browser();
+            return 1;
         case PROC_ID_EXT_CFG_SAVE:
             a7r3_config_request_save_now();
             return 1;
@@ -2710,6 +2898,7 @@ static int mgr_exec_hook(void *mgr, int proc_id)
             a7r3_pb_focus_set_mode(0);
             a7r3_pb_wave_set_mode(0);
             a7r3_lv_wave_set_mode(0);
+            a7r3_dexp_set_enabled(0);
             a7r3_menu_touch_set_enabled(0);
             a7r3_frame_mask_set_ratio(0);
             a7r3_frame_mask_set_style(0);

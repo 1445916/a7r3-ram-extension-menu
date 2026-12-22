@@ -115,4 +115,12 @@ unsigned a7r3_fb_last_ioctl_ms(void);
 int  a7r3_fb_badge_set(int x, int y, int w, int h, const uint16_t *pix);
 void a7r3_fb_badge_hide(void);
 
+/* Dedicated 1:1 semi-transparent ghost preview slot (up to 640x480, zero extra copy).
+ * Caller must keep `pix` buffer alive until a7r3_fb_ghost_hide() finishes.
+ * Writes only into transparent (0) pixels using 32-bit pairs and 8-band partial repaints. */
+int  a7r3_fb_ghost_set(int x, int y, int w, int h, const uint16_t *pix);
+void a7r3_fb_ghost_hide(void);
+void a7r3_fb_ghost_pump(void);
+int  a7r3_fb_ghost_is_on(void);
+
 #endif /* A7R3_FB_HEADER_H */

@@ -1415,6 +1415,293 @@ void a7r3_fb_badge_hide(void)
     ov_slot_hide(&g_bg_slot);
 }
 
+/* ---- dedicated 1:1 semi-transparent ghost preview (zero extra copy, 16-band partial repaint) ---- */
+#define GHOST_BANDS 16u
+
+static volatile int g_gh_req;          /* 1 = show/refresh, 2 = hide */
+static volatile int g_gh_req_x, g_gh_req_y, g_gh_req_w, g_gh_req_h;
+static const uint16_t *volatile g_gh_req_pix;
+static volatile int g_gh_lock;
+
+static int g_gh_on;
+static int g_gh_painted;
+static int g_gh_painted_a;
+static int g_gh_painted_b;
+static int g_gh_x, g_gh_y, g_gh_w, g_gh_h;
+static const uint16_t *g_gh_pix;
+
+int a7r3_fb_ghost_set(int x, int y, int w, int h, const uint16_t *pix)
+{
+    if (!pix || w <= 0 || h <= 0 ||
+        x < 0 || y < 0 ||
+        x + w > (int)A7R3_FB_W || y + h > (int)A7R3_FB_H)
+        return -1;
+    g_gh_req_x = x;
+    g_gh_req_y = y;
+    g_gh_req_w = w;
+    g_gh_req_h = h;
+    g_gh_req_pix = pix;
+    a7r3_dsb();
+    g_gh_req = 1;
+    a7r3_dsb();
+    return 0;
+}
+
+void a7r3_fb_ghost_hide(void)
+{
+    a7r3_dsb();
+    g_gh_req = 2;
+    a7r3_dsb();
+}
+
+int a7r3_fb_ghost_is_on(void)
+{
+    return g_gh_on || (g_gh_req == 1);
+}
+
+static int ghost_pending(void)
+{
+    return g_gh_req || g_gh_on;
+}
+
+static void ghost_write_linear_bands(volatile uint16_t *surf, unsigned band_mask)
+{
+    unsigned b;
+    unsigned gh = (unsigned)g_gh_h;
+    unsigned gw = (unsigned)g_gh_w;
+    unsigned gx = (unsigned)g_gh_x;
+    unsigned gy = (unsigned)g_gh_y;
+    int aligned2 = (((gx | gw) & 1u) == 0u);
+    const uint16_t *src = g_gh_pix;
+
+    if (!surf || !src || !band_mask)
+        return;
+    for (b = 0u; b < GHOST_BANDS; b++) {
+        unsigned y0, y1, y;
+        if (!(band_mask & (1u << b)))
+            continue;
+        y0 = (b * gh) >> 4;
+        y1 = ((b + 1u) * gh) >> 4;
+        for (y = y0; y < y1; y++) {
+            const uint16_t *srow = src + y * gw;
+            volatile uint16_t *drow = surf + (gy + y) * A7R3_FB_W + gx;
+            if (aligned2) {
+                volatile uint32_t *d32 = (volatile uint32_t *)drow;
+                unsigned x;
+                for (x = 0u; x < gw; x += 2u) {
+                    uint16_t p0 = srow[x], p1 = srow[x + 1u];
+                    uint32_t c32;
+                    if ((p0 | p1) == 0u)
+                        continue;
+                    c32 = d32[x >> 1];
+                    if (c32 == 0u) {
+                        d32[x >> 1] = (uint32_t)p0 | ((uint32_t)p1 << 16);
+                    } else {
+                        uint16_t c0 = (uint16_t)(c32 & 0xffffu);
+                        uint16_t c1 = (uint16_t)(c32 >> 16);
+                        int chg = 0;
+                        if (c0 == 0u && p0 != 0u) { c0 = p0; chg = 1; }
+                        if (c1 == 0u && p1 != 0u) { c1 = p1; chg = 1; }
+                        if (chg)
+                            d32[x >> 1] = (uint32_t)c0 | ((uint32_t)c1 << 16);
+                    }
+                }
+            } else {
+                unsigned x;
+                for (x = 0u; x < gw; x++) {
+                    uint16_t p = srow[x];
+                    if (p != 0u && drow[x] == 0u)
+                        drow[x] = p;
+                }
+            }
+        }
+    }
+    a7r3_dsb();
+}
+
+static void ghost_write_morton_all(void)
+{
+    unsigned y, x;
+    unsigned gh = (unsigned)g_gh_h;
+    unsigned gw = (unsigned)g_gh_w;
+    unsigned gx = (unsigned)g_gh_x;
+    unsigned gy = (unsigned)g_gh_y;
+    const uint16_t *src = g_gh_pix;
+
+    if (!g_ren_va || !src)
+        return;
+    for (y = 0u; y < gh; y++) {
+        const uint16_t *srow = src + y * gw;
+        unsigned sy = gy + y;
+        unsigned yy = (A7R3_FB_H - 1u) - sy;
+        unsigned rowbase = (yy >> 3) * (A7R3_FB_W >> 3);
+        unsigned zy = ((yy & 1u) << 1) | ((yy & 2u) << 2) | ((yy & 4u) << 3);
+        for (x = 0u; x < gw; x++) {
+            uint16_t p = srow[x];
+            if (p != 0u) {
+                unsigned sx = gx + x;
+                unsigned mi = ((rowbase + (sx >> 3)) * 64u) +
+                              (zy | (sx & 1u) | ((sx & 2u) << 1) | ((sx & 4u) << 2));
+                if (g_ren_va[mi] == 0u)
+                    g_ren_va[mi] = p;
+            }
+        }
+    }
+    a7r3_dsb();
+}
+
+static void ghost_clear_all(void)
+{
+    unsigned y, x;
+    unsigned gh = (unsigned)g_gh_h;
+    unsigned gw = (unsigned)g_gh_w;
+    unsigned gx = (unsigned)g_gh_x;
+    unsigned gy = (unsigned)g_gh_y;
+    const uint16_t *src = g_gh_pix;
+
+    if (!g_gh_painted || !src)
+        return;
+    for (y = 0u; y < gh; y++) {
+        const uint16_t *srow = src + y * gw;
+        unsigned sy = gy + y;
+        unsigned base = sy * A7R3_FB_W + gx;
+        unsigned yy = (A7R3_FB_H - 1u) - sy;
+        unsigned rowbase = (yy >> 3) * (A7R3_FB_W >> 3);
+        unsigned zy = ((yy & 1u) << 1) | ((yy & 2u) << 2) | ((yy & 4u) << 3);
+        for (x = 0u; x < gw; x++) {
+            uint16_t p = srow[x];
+            if (p != 0u) {
+                unsigned io = base + x;
+                unsigned sx = gx + x;
+                unsigned mi = ((rowbase + (sx >> 3)) * 64u) +
+                              (zy | (sx & 1u) | ((sx & 2u) << 1) | ((sx & 4u) << 2));
+                if (g_flip_va && g_flip_va[io] == p) g_flip_va[io] = 0u;
+                if (g_flip_vb && g_flip_vb[io] == p) g_flip_vb[io] = 0u;
+                if (g_ren_va && g_ren_va[mi] == p)   g_ren_va[mi] = 0u;
+            }
+        }
+    }
+    a7r3_dsb();
+    g_gh_painted = 0;
+    g_gh_painted_a = 0;
+    g_gh_painted_b = 0;
+}
+
+static unsigned ghost_dirty_bands(volatile uint16_t *surf)
+{
+    unsigned b, mask = 0u;
+    unsigned gh = (unsigned)g_gh_h;
+    unsigned gw = (unsigned)g_gh_w;
+    unsigned gx = (unsigned)g_gh_x;
+    unsigned gy = (unsigned)g_gh_y;
+    const uint16_t *src = g_gh_pix;
+
+    if (!surf || !src)
+        return 0u;
+    for (b = 0u; b < GHOST_BANDS; b++) {
+        unsigned y0 = (b * gh) >> 4;
+        unsigned y1 = ((b + 1u) * gh) >> 4;
+        unsigned ys[3];
+        unsigned r;
+        int dirty = 0;
+        if (y1 <= y0)
+            continue;
+        ys[0] = y0;
+        ys[1] = (y0 + y1) >> 1;
+        ys[2] = y1 - 1u;
+        for (r = 0u; r < 3u && !dirty; r++) {
+            unsigned yr = ys[r];
+            unsigned k;
+            for (k = 0u; k < 8u; k++) {
+                unsigned x = ((2u * k + 1u) * gw) >> 4;
+                uint16_t p = src[yr * gw + x];
+                if (p == 0u)
+                    continue;
+                if (surf[(gy + yr) * A7R3_FB_W + gx + x] == 0u) {
+                    dirty = 1;
+                    break;
+                }
+            }
+        }
+        if (dirty)
+            mask |= (1u << b);
+    }
+    return mask;
+}
+
+static void ghost_apply_req(void)
+{
+    int req = g_gh_req;
+    if (req == 2) {
+        ghost_clear_all();
+        g_gh_on = 0;
+        g_gh_pix = NULL;
+        g_gh_req = 0;
+        a7r3_dsb();
+        return;
+    }
+    if (req == 1) {
+        if (g_gh_on && g_gh_painted &&
+            (g_gh_x != g_gh_req_x || g_gh_y != g_gh_req_y ||
+             g_gh_w != g_gh_req_w || g_gh_h != g_gh_req_h ||
+             g_gh_pix != g_gh_req_pix)) {
+            ghost_clear_all();
+        }
+        g_gh_x = g_gh_req_x;
+        g_gh_y = g_gh_req_y;
+        g_gh_w = g_gh_req_w;
+        g_gh_h = g_gh_req_h;
+        g_gh_pix = g_gh_req_pix;
+        g_gh_on = 1;
+        g_gh_painted = 0;
+        g_gh_painted_a = 0;
+        g_gh_painted_b = 0;
+        g_gh_req = 0;
+        a7r3_dsb();
+    }
+}
+
+static void ghost_pre_flip(volatile uint16_t *surf)
+{
+    unsigned dirty;
+    int is_a;
+    int *pflag;
+    if (!surf || !ghost_pending())
+        return;
+    if (__sync_lock_test_and_set(&g_gh_lock, 1))
+        return;
+    ghost_apply_req();
+    if (g_gh_on) {
+        is_a = (surf == g_flip_va);
+        pflag = is_a ? &g_gh_painted_a : &g_gh_painted_b;
+        dirty = (*pflag) ? ghost_dirty_bands(surf) : 0xffffu;
+        if (dirty) {
+            ghost_write_linear_bands(surf, dirty);
+            *pflag = 1;
+            g_gh_painted = 1;
+        }
+    }
+    __sync_lock_release(&g_gh_lock);
+}
+
+void a7r3_fb_ghost_pump(void)
+{
+    if (!g_fb_ok || !ghost_pending())
+        return;
+    if (__sync_lock_test_and_set(&g_gh_lock, 1))
+        return;
+    ghost_apply_req();
+    if (g_gh_on && (!g_gh_painted_a || !g_gh_painted_b)) {
+        ghost_write_linear_bands(g_flip_va, 0xffffu);
+        ghost_write_linear_bands(g_flip_vb, 0xffffu);
+        ghost_write_morton_all();
+        g_gh_painted_a = 1;
+        g_gh_painted_b = 1;
+        g_gh_painted = 1;
+    }
+    __sync_lock_release(&g_gh_lock);
+}
+
 static int ov_pending(void)
 {
     return g_ov_slot.req || g_ov_slot.on || g_bg_slot.req || g_bg_slot.on;
@@ -1806,6 +2093,29 @@ static void ov_pre_flip(volatile uint16_t *surf)
     __sync_lock_release(&g_ov_lock);
 }
 
+static uint32_t g_vdf_sigs[16];
+static unsigned g_vdf_sig_cnt;
+
+static void vdf_note_sig(uint32_t num, uint32_t sel, uint16_t w, uint16_t h, uint32_t pa0)
+{
+    uint32_t pa_tag = (pa0 == A7R3_PA_FLIP_A) ? 1u :
+                      (pa0 == A7R3_PA_FLIP_B) ? 2u : 3u;
+    uint32_t sig = ((num & 0xfu) << 28) | ((sel & 0xfu) << 24) |
+                   ((pa_tag & 0x3u) << 22) | (((uint32_t)w & 0x7ffu) << 11) |
+                   ((uint32_t)h & 0x7ffu);
+    unsigned i;
+    if (g_vdf_sig_cnt >= 16u)
+        return;
+    for (i = 0u; i < g_vdf_sig_cnt; i++) {
+        if (g_vdf_sigs[i] == sig)
+            return;
+    }
+    g_vdf_sigs[g_vdf_sig_cnt++] = sig;
+    a7r3_log_hex("SDK_VDF_SIG=", (unsigned long)sig);
+    if (pa_tag == 3u)
+        a7r3_log_hex("SDK_VDF_PA0=", (unsigned long)pa0);
+}
+
 static int vdf_set_entry_hook(void *self, void *info)
 {
     if (g_fb_ok && info && a7r3_pm_readable(info, 0x30u)) {
@@ -1815,6 +2125,9 @@ static int vdf_set_entry_hook(void *self, void *info)
         uint16_t w   = *(const uint16_t *)(p + 0x1cu);
         uint16_t h   = *(const uint16_t *)(p + 0x1eu);
         uint32_t sel = *(const uint32_t *)(p + 0x28u);
+
+        if (ghost_pending())
+            vdf_note_sig(num, sel, w, h, pa0);
 
         if (num >= 1u && sel == 0u && w == A7R3_FB_W && h == A7R3_FB_H &&
             (pa0 == A7R3_PA_FLIP_A || pa0 == A7R3_PA_FLIP_B)) {
@@ -1835,6 +2148,8 @@ static int vdf_set_entry_hook(void *self, void *info)
                     g_pb_in_ioctl = 0;
                     a7r3_dsb();
                 }
+                if (ghost_pending())
+                    ghost_pre_flip(surf);
                 if (ov_pending())
                     ov_pre_flip(surf);
                 if (panel_has_work())

@@ -1,4 +1,5 @@
 #include "a7r3_focus_bracket.h"
+#include "a7r3_double_exp.h"
 #include "a7r3_sys.h"
 #include "a7r3_fb.h"
 #include "a7r3_input.h"
@@ -27,9 +28,13 @@
 #define LIBOBJ_MPR_PREREG_DCF_GOT   0x0121b5a8UL
 #define LIBOBJ_MPR_END_GROUP_GOT    0x0121bc9cUL
 #define LIBOBJ_MPR_WRITE_STILL_GOT  0x0121c1dcUL
+#define LIBOBJ_MPR_ENC_STILL_GOT    0x0121a6e0UL
+#define LIBOBJ_MPR_MAKE_WSI_GOT     0x0121c3b8UL
 #define LIBMPR_PREREG_DCF_REAL      0x00882059UL /* Thumb: MprIf::PreRegisterDcfContentSync(..., CategoryType, ulong, bool*) */
 #define LIBMPR_END_GROUP_REAL       0x0087caa1UL /* Thumb: MprIf::EndContentGrouping(MprIf::EndContentGroupingParam*) */
 #define LIBMPR_WRITE_STILL_REAL     0x0087ca03UL /* Thumb: MprIf::WriteStill(WriteStillParam*, StillInfo*, ulong) */
+#define LIBMPR_ENC_STILL_REAL       0x0087c985UL /* Thumb: MprIf::EncodeStill(EncodeStillParam*) */
+#define LIBMPR_MAKE_WSI_REAL        0x0087caddUL /* Thumb: MprIf::MakeWriteStillImage(WriteStillImageParam*, StillInfo*) */
 #define MPR_CAT_CONTINUATION        1u
 #define MPR_WS_PARAM_STRIDE         0x40u
 #define FB_GRP_MAX_SLOTS            4u
@@ -67,6 +72,9 @@ typedef unsigned long (*mpr_end_group_fn)(
 
 typedef unsigned long (*mpr_write_still_fn)(
     void *mpr_if, void *params, void *still_info, unsigned long count);
+
+typedef unsigned long (*mpr_enc_still_fn)(void *mpr_if, void *param);
+typedef unsigned long (*mpr_make_wsi_fn)(void *mpr_if, void *param, void *still_info);
 
 static const unsigned g_shots_table[A7R3_FB_SHOTS_COUNT] = {
     5u, 7u, 9u, 11u, 13u, 15u, 17u, 19u, 21u
@@ -182,6 +190,18 @@ static volatile unsigned long *g_ws_got;
 static unsigned long g_orig_ws_got;
 static mpr_write_still_fn g_real_write_still;
 
+static volatile unsigned long *g_enc_got;
+static unsigned long g_orig_enc_got;
+static mpr_enc_still_fn g_real_enc_still;
+
+static volatile unsigned long *g_mwsi_got;
+static unsigned long g_orig_mwsi_got;
+static mpr_make_wsi_fn g_real_make_wsi;
+
+static volatile unsigned g_enc_probe_hits;
+static volatile unsigned g_mwsi_probe_hits;
+static volatile unsigned g_ws_probe_hits;
+
 static int g_grp_hooked;
 static int g_ws_hooked;
 static volatile int g_fb_grouping_active;
@@ -205,6 +225,10 @@ static unsigned long fb_prereg_dcf_hook(
     uint32_t orig_id = group_id;
     unsigned long rc;
     int active = g_fb_grouping_active;
+
+    a7r3_dexp_note_prereg(mpr_if, mmgr_id,
+                          ltm_w0, ltm_w1, ltm_w2,
+                          dcf_obj_info, dir_no, file_no);
 
     if (active) {
         unsigned i;
@@ -274,6 +298,62 @@ static unsigned long fb_end_group_hook(void *mpr_if, struct mpr_end_group_param 
 }
 
 __attribute__((noinline))
+static unsigned long fb_enc_still_probe(void *mpr_if, void *param)
+{
+    unsigned n = ++g_enc_probe_hits;
+    if (n <= 4u) {
+        a7r3_log_hex("PROBE_ENC_HIT=", (unsigned long)n);
+        if (param && a7r3_pm_readable(param, 0x20u)) {
+            const uint32_t *w = (const uint32_t *)param;
+            a7r3_log_hex("PROBE_ENC_W0=", w[0]);
+            a7r3_log_hex("PROBE_ENC_W1=", w[1]);
+            a7r3_log_hex("PROBE_ENC_W2=", w[2]);
+            a7r3_log_hex("PROBE_ENC_W3=", w[3]);
+            a7r3_log_hex("PROBE_ENC_W4=", w[4]);
+            a7r3_log_hex("PROBE_ENC_W5=", w[5]);
+            a7r3_log_hex("PROBE_ENC_W6=", w[6]);
+            a7r3_log_hex("PROBE_ENC_W7=", w[7]);
+            if (w[0] && a7r3_pm_readable((const void *)(uintptr_t)w[0], 0x28u)) {
+                const uint32_t *r = (const uint32_t *)(uintptr_t)w[0];
+                a7r3_log_hex("PROBE_ENC_R0=", r[0]);
+                a7r3_log_hex("PROBE_ENC_R1=", r[1]);
+                a7r3_log_hex("PROBE_ENC_R2=", r[2]);
+                a7r3_log_hex("PROBE_ENC_R3=", r[3]);
+                a7r3_log_hex("PROBE_ENC_R4=", r[4]);
+                a7r3_log_hex("PROBE_ENC_R5=", r[5]);
+                a7r3_log_hex("PROBE_ENC_R6=", r[6]);
+                a7r3_log_hex("PROBE_ENC_R7=", r[7]);
+            }
+        }
+    }
+    return g_real_enc_still(mpr_if, param);
+}
+
+__attribute__((noinline))
+static unsigned long fb_make_wsi_probe(void *mpr_if, void *param, void *still_info)
+{
+    unsigned n = ++g_mwsi_probe_hits;
+    if (n <= 4u) {
+        a7r3_log_hex("PROBE_MWSI_HIT=", (unsigned long)n);
+        if (param && a7r3_pm_readable(param, 0x20u)) {
+            const uint32_t *w = (const uint32_t *)param;
+            a7r3_log_hex("PROBE_MWSI_P0=", w[0]);
+            a7r3_log_hex("PROBE_MWSI_P1=", w[1]);
+            a7r3_log_hex("PROBE_MWSI_P2=", w[2]);
+            a7r3_log_hex("PROBE_MWSI_P3=", w[3]);
+        }
+        if (still_info && a7r3_pm_readable(still_info, 0x20u)) {
+            const uint32_t *s = (const uint32_t *)still_info;
+            a7r3_log_hex("PROBE_MWSI_S0=", s[0]);
+            a7r3_log_hex("PROBE_MWSI_S1=", s[1]);
+            a7r3_log_hex("PROBE_MWSI_S2=", s[2]);
+            a7r3_log_hex("PROBE_MWSI_S3=", s[3]);
+        }
+    }
+    return g_real_make_wsi(mpr_if, param, still_info);
+}
+
+__attribute__((noinline))
 static unsigned long fb_write_still_hook(
     void *mpr_if, void *params, void *still_info, unsigned long count)
 {
@@ -311,7 +391,21 @@ static unsigned long fb_write_still_hook(
         a7r3_dsb();
     }
 
+    if (++g_ws_probe_hits <= 4u) {
+        a7r3_log_hex("PROBE_WS_HIT=", (unsigned long)g_ws_probe_hits);
+        a7r3_log_hex("PROBE_WS_CNT=", count);
+        if (still_info && a7r3_pm_readable(still_info, 0x30u)) {
+            const uint32_t *s = (const uint32_t *)still_info;
+            a7r3_log_hex("PROBE_WS_S0=", s[0]);
+            a7r3_log_hex("PROBE_WS_S1=", s[1]);
+            a7r3_log_hex("PROBE_WS_S2=", s[2]);
+            a7r3_log_hex("PROBE_WS_S3=", s[3]);
+            a7r3_log_hex("PROBE_WS_S4=", s[4]);
+            a7r3_log_hex("PROBE_WS_S5=", s[5]);
+        }
+    }
     rc = g_real_write_still(mpr_if, params, still_info, count);
+    a7r3_dexp_on_write_still(mpr_if);
     if (active && rc != 0UL)
         a7r3_log_hex("SDK_FB_WS_RC=", rc);
     return rc;
@@ -332,6 +426,14 @@ static void remove_mpr_group_hooks(void)
     if (g_ws_got && a7r3_pm_writable((const void *)g_ws_got, 4u)) {
         *g_ws_got = g_orig_ws_got;
         g_ws_got = NULL;
+    }
+    if (g_enc_got && a7r3_pm_writable((const void *)g_enc_got, 4u)) {
+        *g_enc_got = g_orig_enc_got;
+        g_enc_got = NULL;
+    }
+    if (g_mwsi_got && a7r3_pm_writable((const void *)g_mwsi_got, 4u)) {
+        *g_mwsi_got = g_orig_mwsi_got;
+        g_mwsi_got = NULL;
     }
     a7r3_dsb();
     g_grp_hooked = 0;
@@ -409,6 +511,39 @@ static void install_mpr_group_hooks(void)
         }
     } else {
         a7r3_log_hex("SDK_FB_WS_UNAVAIL=", 3UL);
+    }
+
+    {
+        volatile unsigned long *enc_slot = (volatile unsigned long *)(obj_base + LIBOBJ_MPR_ENC_STILL_GOT);
+        unsigned long exp_enc = mpr_base + LIBMPR_ENC_STILL_REAL;
+        if (a7r3_pm_writable((const void *)enc_slot, 4u)) {
+            unsigned long cur_enc = *enc_slot;
+            if (cur_enc == plt0 || cur_enc == exp_enc) {
+                g_orig_enc_got = cur_enc;
+                g_real_enc_still = (mpr_enc_still_fn)(uintptr_t)exp_enc;
+                a7r3_dsb();
+                *enc_slot = (unsigned long)(uintptr_t)&fb_enc_still_probe;
+                a7r3_dsb();
+                g_enc_got = enc_slot;
+                hook_mask |= 4UL;
+            }
+        }
+    }
+    {
+        volatile unsigned long *mwsi_slot = (volatile unsigned long *)(obj_base + LIBOBJ_MPR_MAKE_WSI_GOT);
+        unsigned long exp_mwsi = mpr_base + LIBMPR_MAKE_WSI_REAL;
+        if (a7r3_pm_writable((const void *)mwsi_slot, 4u)) {
+            unsigned long cur_mwsi = *mwsi_slot;
+            if (cur_mwsi == plt0 || cur_mwsi == exp_mwsi) {
+                g_orig_mwsi_got = cur_mwsi;
+                g_real_make_wsi = (mpr_make_wsi_fn)(uintptr_t)exp_mwsi;
+                a7r3_dsb();
+                *mwsi_slot = (unsigned long)(uintptr_t)&fb_make_wsi_probe;
+                a7r3_dsb();
+                g_mwsi_got = mwsi_slot;
+                hook_mask |= 8UL;
+            }
+        }
     }
 
     a7r3_log_hex("SDK_FB_GRP_HOOK=", hook_mask);

@@ -16,6 +16,7 @@
 #include "a7r3_radial_menu.h"
 #include "a7r3_disp_state.h"
 #include "a7r3_dual_hud.h"
+#include "a7r3_double_exp.h"
 
 #define MAP_PHYS        0x240c5000UL
 #define MAP_LEN         0x004c5000UL           /* covers 0x240c5200..0x2458a200 */
@@ -1133,7 +1134,7 @@ void a7r3_lv_wave_tick(void)
         (!g_use_mv && a7r3_dual_hud_get_lcd_mode() == 6) ||
         a7r3_menu_touch_menu_open() || a7r3_menu_touch_fn_open() ||
         a7r3_menu_touch_wb_open() || a7r3_lut_view_is_open() ||
-        a7r3_display_cal_is_view_open()) {
+        a7r3_display_cal_is_view_open() || a7r3_dexp_browser_is_open()) {
         lv_hide();
         return;
     }
