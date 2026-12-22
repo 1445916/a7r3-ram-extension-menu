@@ -43,14 +43,17 @@ static struct tap_ev g_tap_ring[EVQ_SZ];
 static volatile unsigned g_tap_head, g_tap_tail;
 static volatile int g_tp_tap_watch;
 static int g_tap_down;
+static unsigned g_tap_down_ms;
 static unsigned g_tap_last_w1;
 
+#define TP_STALE_MS  2000u
 #define GES_RING_SZ  64u
 #define GES_MAX_FIDS 16u
 static struct a7r3_gesture_raw g_ges_ring[GES_RING_SZ];
 static volatile unsigned g_ges_head, g_ges_tail;
 static volatile int g_gesture_watch;
 static uint8_t  g_ges_down[GES_MAX_FIDS];
+static unsigned g_ges_down_ms[GES_MAX_FIDS];
 static unsigned g_ges_last_w1[GES_MAX_FIDS];
 
 static void push_gesture_raw(int x, int y, int phase, unsigned char fid, unsigned ms)
@@ -90,6 +93,8 @@ static volatile unsigned g_ev_getev_spoof_cnt;
 static volatile unsigned g_last_input_qid = QID_INPUT_MAIN;
 static volatile unsigned g_last_tp_qid = QID_TP_MAIN;
 static volatile unsigned g_last_tp_raw_w0 = 0x01000000u;
+static volatile unsigned g_tp_table_w0;
+static volatile unsigned g_last_odd_tp_w0;
 static volatile unsigned g_last_real_touch_ms;
 static volatile unsigned g_ev_real_code;
 static volatile unsigned g_ev_real_w1;
@@ -166,6 +171,31 @@ static int is_nav_key(unsigned code)
     return code == A7R3_KEY_UP || code == A7R3_KEY_DOWN ||
            code == A7R3_KEY_LEFT || code == A7R3_KEY_RIGHT ||
            code == A7R3_KEY_ENTER || code == A7R3_KEY_MENU;
+}
+
+static unsigned lookup_tp_table_w0(void);
+
+static int is_tp_touch_w0(unsigned w0)
+{
+    if (w0 == 0x01000000u || w0 == 0x06000001u)
+        return 1;
+    if (w0 == 0u)
+        return 0;
+    if (g_tp_table_w0 != 0u && w0 == g_tp_table_w0)
+        return 1;
+    {
+        unsigned tw0 = lookup_tp_table_w0();
+        if (tw0 != 0u) {
+            g_tp_table_w0 = tw0;
+            if (w0 == tw0)
+                return 1;
+        }
+    }
+    if (w0 != g_last_odd_tp_w0) {
+        g_last_odd_tp_w0 = w0;
+        a7r3_log_hex("SDK_TP_ODD_W0=", (unsigned long)w0);
+    }
+    return 0;
 }
 
 static int is_display_switch_event(unsigned code)
@@ -361,16 +391,20 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
             g_native_act_seq++;
             return rc;
         } else {
+            int tp_ok;
+            unsigned tp_now = 0u;
             g_last_tp_qid = qid;
             if ((w[3] & 0xffff0000u) == TP_SYNTH_PASS_TAG) {
                 ((unsigned *)msg)[3] = w[3] & 0xffffu;
                 a7r3_dsb();
                 return rc;
             }
-            if (w[0] != 0u)
+            tp_ok = is_tp_touch_w0(w[0]);
+            if (tp_ok) {
+                tp_now = a7r3_now_ms();
                 g_last_tp_raw_w0 = w[0];
-            if (w[0] == 0x01000000u || w[0] == 0x06000001u)
-                g_last_real_touch_ms = a7r3_now_ms();
+                g_last_real_touch_ms = tp_now;
+            }
             if (g_swallow_touch) {
                 unsigned h = g_tp_head;
                 if ((h - g_tp_tail) < EVQ_SZ) {
@@ -387,7 +421,7 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                     continue;
                 }
             }
-            if (g_touch_intercept_cb && (w[0] == 0x01000000u || w[0] == 0x06000001u)) {
+            if (g_touch_intercept_cb && tp_ok) {
                 a7r3_touch_intercept_cb cb = g_touch_intercept_cb;
                 int phase, tx = 0, ty = 0;
                 unsigned raw;
@@ -400,61 +434,68 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
                     phase = 0;
                 }
                 calibrate_touch(raw, &tx, &ty);
-                if (cb && cb(tx, ty, phase, a7r3_now_ms())) {
+                if (cb && cb(tx, ty, phase, tp_now)) {
                     if (g_osal_free_msg) {
                         g_osal_free_msg(qid, msg);
                         continue;
                     }
                 }
             }
-            if (g_tp_tap_watch && (w[0] == 0x01000000u || w[0] == 0x06000001u)) {
+            if (g_tp_tap_watch && tp_ok) {
                 if ((w[2] == 1u || w[2] == 2u) && w[1] != 0xffffffffu) {
                     g_tap_last_w1 = w[1];
                     g_tap_down = 1;
+                    g_tap_down_ms = tp_now;
                 } else if (w[2] == 0u || w[2] == 3u || w[1] == 0xffffffffu) {
                     if (g_tap_down) {
-                        unsigned raw = (w[2] == 0u && w[1] != 0xffffffffu && w[1] != 0u)
-                                           ? w[1]
-                                           : g_tap_last_w1;
-                        int tx = 0, ty = 0;
-                        unsigned h = g_tap_head;
-                        calibrate_touch(raw, &tx, &ty);
-                        if ((h - g_tap_tail) < EVQ_SZ) {
-                            struct tap_ev *e = &g_tap_ring[h & (EVQ_SZ - 1u)];
-                            e->x = tx;
-                            e->y = ty;
-                            a7r3_dsb();
-                            g_tap_head = h + 1u;
+                        if ((unsigned)(tp_now - g_tap_down_ms) < TP_STALE_MS) {
+                            unsigned raw = (w[2] == 0u && w[1] != 0xffffffffu && w[1] != 0u)
+                                               ? w[1]
+                                               : g_tap_last_w1;
+                            int tx = 0, ty = 0;
+                            unsigned h = g_tap_head;
+                            calibrate_touch(raw, &tx, &ty);
+                            if ((h - g_tap_tail) < EVQ_SZ) {
+                                struct tap_ev *e = &g_tap_ring[h & (EVQ_SZ - 1u)];
+                                e->x = tx;
+                                e->y = ty;
+                                a7r3_dsb();
+                                g_tap_head = h + 1u;
+                            }
                         }
                         g_tap_down = 0;
                     }
                 }
             }
-            if (g_gesture_watch && (w[0] == 0x01000000u || w[0] == 0x06000001u)) {
+            if (g_gesture_watch && tp_ok) {
                 unsigned fid = w[3] & 0x0Fu;
                 if ((w[2] == 1u || w[2] == 2u) && w[1] != 0xffffffffu) {
                     int gx = 0, gy = 0;
                     g_ges_last_w1[fid] = w[1];
                     g_ges_down[fid] = 1u;
+                    g_ges_down_ms[fid] = tp_now;
                     calibrate_touch(w[1], &gx, &gy);
                     push_gesture_raw(gx, gy, (w[2] == 1u) ? 1 : 2,
-                                     (unsigned char)fid, a7r3_now_ms());
+                                     (unsigned char)fid, tp_now);
                 } else if (w[2] == 0u || w[2] == 3u || w[1] == 0xffffffffu) {
                     if (g_ges_down[fid]) {
-                        int gx = 0, gy = 0;
-                        unsigned raw = (w[2] == 0u && w[1] != 0xffffffffu && w[1] != 0u)
-                                           ? w[1] : g_ges_last_w1[fid];
-                        calibrate_touch(raw, &gx, &gy);
-                        push_gesture_raw(gx, gy, 0, (unsigned char)fid, a7r3_now_ms());
+                        if ((unsigned)(tp_now - g_ges_down_ms[fid]) < TP_STALE_MS) {
+                            int gx = 0, gy = 0;
+                            unsigned raw = (w[2] == 0u && w[1] != 0xffffffffu && w[1] != 0u)
+                                               ? w[1] : g_ges_last_w1[fid];
+                            calibrate_touch(raw, &gx, &gy);
+                            push_gesture_raw(gx, gy, 0, (unsigned char)fid, tp_now);
+                        }
                         g_ges_down[fid] = 0u;
                     } else if (w[2] == 3u) {
                         unsigned i;
-                        unsigned now = a7r3_now_ms();
                         for (i = 0u; i < GES_MAX_FIDS; i++) {
                             if (g_ges_down[i] != 0u) {
-                                int gx = 0, gy = 0;
-                                calibrate_touch(g_ges_last_w1[i], &gx, &gy);
-                                push_gesture_raw(gx, gy, 0, (unsigned char)i, now);
+                                if ((unsigned)(tp_now - g_ges_down_ms[i]) < TP_STALE_MS) {
+                                    int gx = 0, gy = 0;
+                                    calibrate_touch(g_ges_last_w1[i], &gx, &gy);
+                                    push_gesture_raw(gx, gy, 0, (unsigned char)i, tp_now);
+                                }
                                 g_ges_down[i] = 0u;
                             }
                         }
@@ -677,11 +718,13 @@ void a7r3_input_remove(void)
     g_swallow_touch = 0;
     g_tp_tap_watch = 0;
     g_tap_down = 0;
+    g_tap_down_ms = 0u;
     g_gesture_watch = 0;
     {
         unsigned i;
         for (i = 0u; i < GES_MAX_FIDS; i++) {
             g_ges_down[i] = 0u;
+            g_ges_down_ms[i] = 0u;
             g_ges_last_w1[i] = 0u;
         }
     }
@@ -1151,7 +1194,7 @@ unsigned a7r3_input_last_real_touch_ms(void)
     return g_last_real_touch_ms;
 }
 
-static unsigned resolve_tp_raw_w0(void)
+static unsigned lookup_tp_table_w0(void)
 {
     if (g_obj_base) {
         const void *const *pp = (const void *const *)(g_obj_base + LIBOBJ_INFRATP_PTR);
@@ -1165,6 +1208,14 @@ static unsigned resolve_tp_raw_w0(void)
             }
         }
     }
+    return 0u;
+}
+
+static unsigned resolve_tp_raw_w0(void)
+{
+    unsigned tw0 = lookup_tp_table_w0();
+    if (tw0 != 0u)
+        return tw0;
     return g_last_tp_raw_w0 ? g_last_tp_raw_w0 : 0x01000000u;
 }
 
@@ -1206,6 +1257,7 @@ void a7r3_input_set_touch_tap_watch(int enable)
     a7r3_dsb();
     g_tap_tail = g_tap_head;
     g_tap_down = 0;
+    g_tap_down_ms = 0u;
     g_tap_last_w1 = 0u;
     a7r3_dsb();
     g_tp_tap_watch = on;
@@ -1238,6 +1290,7 @@ void a7r3_input_set_gesture_watch(int enable)
     g_ges_tail = g_ges_head;
     for (i = 0u; i < GES_MAX_FIDS; i++) {
         g_ges_down[i] = 0u;
+        g_ges_down_ms[i] = 0u;
         g_ges_last_w1[i] = 0u;
     }
     a7r3_dsb();

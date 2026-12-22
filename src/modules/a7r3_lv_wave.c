@@ -903,6 +903,11 @@ static int lv_wave_in_hit(int x, int y)
            y >= LV_Y - 4 && y < LV_Y + (int)LV_SM_H + 4;
 }
 
+void a7r3_lv_wave_clear_grab(void)
+{
+    g_tp_grab = 0;
+}
+
 int a7r3_lv_wave_handle_touch(unsigned phase, int x, int y, unsigned ms)
 {
     if (!g_shown || g_mode == 0) {

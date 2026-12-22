@@ -13,6 +13,7 @@ static volatile int g_rng_idx;
 static volatile int g_rng_loaded;
 static volatile unsigned g_maps_lock;
 static unsigned g_last_reload_ms;
+static int g_maps_trunc_logged;
 static char g_maps_buf[131072];
 static char g_log_path[128] = "/tmp_bt/addon.log";
 
@@ -269,6 +270,10 @@ static void pm_reload_locked(void)
     __atomic_store_n(&g_rng_idx, next, __ATOMIC_RELEASE);
     __atomic_store_n(&g_rng_loaded, 1, __ATOMIC_RELEASE);
     g_last_reload_ms = a7r3_now_ms();
+    if (cnt >= A7R3_PM_RNG_MAX && !g_maps_trunc_logged) {
+        g_maps_trunc_logged = 1;
+        a7r3_log_hex("SDK_PM_MAPS_TRUNC=", (unsigned long)cnt);
+    }
 }
 
 static int pm_find_range(const struct a7r3_pm_rng *rng, int n,

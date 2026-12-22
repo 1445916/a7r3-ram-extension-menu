@@ -144,6 +144,7 @@ static int pb_wave_touch_cb(int x, int y, int phase, unsigned ms)
         g_tp_grab = 0;
         return a7r3_lv_wave_handle_touch((unsigned)phase, x, y, ms);
     }
+    a7r3_lv_wave_clear_grab();
     if (!g_shown || g_mode == 0 || g_cover) {
         g_tp_grab = 0;
         return 0;

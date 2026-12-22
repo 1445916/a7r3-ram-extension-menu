@@ -16,5 +16,6 @@ int  a7r3_lv_wave_get_mode(void);
 
 void a7r3_lv_wave_tick(void);
 int  a7r3_lv_wave_handle_touch(unsigned phase, int x, int y, unsigned ms);
+void a7r3_lv_wave_clear_grab(void);
 
 #endif /* A7R3_LV_WAVE_H */
