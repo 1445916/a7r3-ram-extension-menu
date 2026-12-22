@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a freestanding ARMv7-A pure-RAM A7R3 overlay add-on shared library."""
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ CORE_DIR = SRC_DIR / "core"
 MODULES_DIR = SRC_DIR / "modules"
 ENTRIES_DIR = SRC_DIR / "entries"
 LEGACY_DIR = SRC_DIR / "legacy"  # paused MD3 line (v1.0-md3); not built by default
+MANIFEST_PATH = TOOLS_DIR / "features_manifest.json"
 
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
@@ -60,6 +62,8 @@ MODULE_SRCS = [
     MODULES_DIR / "a7r3_perf_fix.c",
     MODULES_DIR / "a7r3_rear_lcd60.c",
     MODULES_DIR / "a7r3_ev_dial.c",
+    MODULES_DIR / "a7r3_sw_jpeg.c",
+    MODULES_DIR / "a7r3_double_exp.c",
     MODULES_DIR / "a7r3_config.c",
     MODULES_DIR / "a7r3_native_tab7.c",
 ]
@@ -172,6 +176,63 @@ def ensure_dual_hud_payload(fw_lib_dir: Path | None) -> None:
     )
 
 
+def load_manifest(path: Path = MANIFEST_PATH) -> dict:
+    with path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if data.get("schema_version") != 1:
+        raise ValueError(f"Unsupported manifest schema_version in {path}: {data.get('schema_version')}")
+    return data
+
+
+def resolve_features(
+    manifest: dict,
+    requested: list[str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Expand transitive `requires` dependencies in manifest order.
+
+    Returns (enabled_ids, auto_added_ids, disabled_ids).
+    """
+    feat_map = {f["id"]: f for f in manifest["features"]}
+    unknown = [fid for fid in requested if fid not in feat_map]
+    if unknown:
+        valid = ", ".join(feat_map.keys())
+        raise ValueError(f"Unknown feature id(s): {', '.join(unknown)}. Valid IDs: {valid}")
+
+    req_set = set(requested)
+    selected = set(requested)
+    stack = list(requested)
+    while stack:
+        fid = stack.pop()
+        for dep in feat_map[fid].get("requires", []):
+            if dep not in feat_map:
+                raise ValueError(f"Manifest error: feature '{fid}' requires unknown '{dep}'")
+            if dep not in selected:
+                selected.add(dep)
+                stack.append(dep)
+
+    enabled = [f["id"] for f in manifest["features"] if f["id"] in selected]
+    auto_added = [fid for fid in enabled if fid not in req_set]
+    disabled = [f["id"] for f in manifest["features"] if f["id"] not in selected]
+    return enabled, auto_added, disabled
+
+
+def print_feature_list(manifest: dict) -> None:
+    print(f"Manifest: {MANIFEST_PATH}")
+    print("\nProfiles:")
+    for pname, pids in manifest.get("profiles", {}).items():
+        print(f"  {pname:<8} ({len(pids):>2} requested): {', '.join(pids)}")
+    print("\nFeatures:")
+    print(f"  {'ID':<16} {'CAT':<5} {'BSS~KB':>6} {'KMOD':<4} {'REQUIRES':<28} NAME")
+    print("  " + "-" * 92)
+    for f in manifest["features"]:
+        reqs = ",".join(f.get("requires", [])) or "-"
+        kmod = "yes" if f.get("requires_kmod") else "no"
+        print(
+            f"  {f['id']:<16} {f['category']:<5} {f.get('bss_est_kb', 0):>6} "
+            f"{kmod:<4} {reqs:<28} {f['name_zh']}"
+        )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -198,7 +259,30 @@ def main() -> int:
         default=None,
         help="Path to locally extracted A7R3 v3.10 /lib directory (or set A7R3_FW_LIB_DIR / .env.local)",
     )
+    ap.add_argument(
+        "--list-features",
+        action="store_true",
+        help="List all selectable features, dependencies, and profiles from tools/features_manifest.json",
+    )
+    feat_grp = ap.add_mutually_exclusive_group()
+    feat_grp.add_argument(
+        "--profile",
+        type=str,
+        default=None,
+        help="Feature profile from tools/features_manifest.json (default: full)",
+    )
+    feat_grp.add_argument(
+        "--features",
+        type=str,
+        default=None,
+        help="Comma-separated feature IDs to enable (dependencies auto-resolved)",
+    )
     args = ap.parse_args()
+
+    manifest = load_manifest()
+    if args.list_features:
+        print_feature_list(manifest)
+        return 0
 
     llvm_bin = resolve_llvm_bin(args.llvm_bin)
     fw_lib_dir = resolve_fw_lib_dir(args.fw_lib_dir)
@@ -228,9 +312,59 @@ def main() -> int:
                 break
 
     is_legacy = src_path.resolve().parent == LEGACY_DIR.resolve()
-    build_srcs = [*SDK_SRCS, *(LEGACY_SRCS if is_legacy else [])]
+    feat_defines: list[str] = []
     if is_legacy:
+        build_srcs = [*SDK_SRCS, *LEGACY_SRCS]
         print("[!] Warning: building archived MD3 entry from src/legacy/ (paused, not maintained).")
+    else:
+        feat_map = {f["id"]: f for f in manifest["features"]}
+        profiles = manifest.get("profiles", {})
+        if args.features is not None:
+            requested = [tok.strip() for tok in args.features.split(",") if tok.strip()]
+            mode_label = "custom"
+        else:
+            prof_name = args.profile or "full"
+            if prof_name not in profiles:
+                print(
+                    f"[!] Unknown profile '{prof_name}'. Available: {', '.join(profiles.keys())}",
+                    file=sys.stderr,
+                )
+                return 1
+            requested = list(profiles[prof_name])
+            mode_label = f"profile:{prof_name}"
+
+        try:
+            enabled_ids, auto_added_ids, disabled_ids = resolve_features(manifest, requested)
+        except ValueError as exc:
+            print(f"[!] {exc}", file=sys.stderr)
+            return 1
+
+        build_srcs = [SDK_DIR / p for p in manifest["core_sources"]]
+        seen_src = {p.resolve() for p in build_srcs}
+        need_kmod = False
+        bss_est_kb = 0
+        for fid in enabled_ids:
+            fentry = feat_map[fid]
+            need_kmod = need_kmod or bool(fentry.get("requires_kmod", False))
+            bss_est_kb += int(fentry.get("bss_est_kb", 0))
+            for rel in fentry.get("sources", []):
+                sp = SDK_DIR / rel
+                if sp.resolve() not in seen_src:
+                    seen_src.add(sp.resolve())
+                    build_srcs.append(sp)
+            feat_defines.append(f"-D{fentry['macro']}=1")
+        for fid in disabled_ids:
+            feat_defines.append(f"-D{feat_map[fid]['macro']}=0")
+
+        print(
+            f"[*] Feature set ({mode_label}): {len(enabled_ids)}/{len(manifest['features'])} enabled "
+            f"(~{bss_est_kb} KB est. feature .bss, requires_kmod={'yes' if need_kmod else 'no'})"
+        )
+        print(f"    enabled:    {', '.join(enabled_ids) if enabled_ids else '(none)'}")
+        if auto_added_ids:
+            print(f"    auto-added: {', '.join(auto_added_ids)}")
+        if disabled_ids:
+            print(f"    disabled:   {', '.join(disabled_ids)}")
 
     clang = tool_exe(llvm_bin, "clang")
     lld = tool_exe(llvm_bin, "ld.lld")
@@ -276,6 +410,7 @@ def main() -> int:
         f"-I{CORE_DIR}",
         f"-I{MODULES_DIR}",
         *([f"-I{LEGACY_DIR}"] if is_legacy else []),
+        *feat_defines,
         "-Wall",
         "-Wextra",
         "-Werror",
@@ -299,6 +434,11 @@ def main() -> int:
         return res.returncode
 
     print(f"[+] Built {args.out} ({args.out.stat().st_size} bytes)")
+    llvm_size = tool_exe(llvm_bin, "llvm-size")
+    if llvm_size.exists():
+        size_out = subprocess.check_output([str(llvm_size), str(args.out)], text=True).strip()
+        for line in size_out.splitlines():
+            print(f"    {line}")
 
     dyn_out = subprocess.check_output([str(readelf), "-d", str(args.out)], text=True)
     needed = [l.strip() for l in dyn_out.splitlines() if "NEEDED" in l]
