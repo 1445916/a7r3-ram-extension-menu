@@ -30,7 +30,7 @@ import urllib.parse
 import urllib.request
 import wave
 
-EXPECTED_SO_SHA256 = "c5ec0278edc3a73cd442a5e92f3e99ed19fec914869769ce77c84c2443a66567"
+EXPECTED_SO_SHA256 = "99f161da868d29569943b519b3bf35dea1d2d871ec1d2988647a2cb461d4078f"
 
 # Built-in updater: injection payloads + runtime tool scripts synced from GitHub.
 UPDATE_REPO = "Kevin2651486613/a7r3-ram-extension-menu"
