@@ -20,11 +20,14 @@ FONT_REG = Path(r"C:\Windows\Fonts\msyh.ttc")
 
 # (c_ident, text, font_path, px_size)
 GLYPHS = [
-    ("RAD_GLYPH_LUT",   "LUT",     FONT_BOLD, 12),
-    ("RAD_GLYPH_CAL",   "校色",    FONT_BOLD, 12),
-    ("RAD_GLYPH_FB",    "包围",    FONT_BOLD, 12),
-    ("RAD_GLYPH_WAVE",  "波形",    FONT_BOLD, 12),
-    ("RAD_GLYPH_TITLE", "快捷菜单", FONT_REG,  8),
+    ("RAD_GLYPH_LUT",   "LUT",  FONT_BOLD, 12),
+    ("RAD_GLYPH_DEXP",  "重曝", FONT_BOLD, 12),
+    ("RAD_GLYPH_CAL",   "校色", FONT_BOLD, 12),
+    ("RAD_GLYPH_FB",    "包围", FONT_BOLD, 12),
+    ("RAD_GLYPH_WAVE",  "波形", FONT_BOLD, 12),
+    ("RAD_GLYPH_TITLE", "快捷", FONT_BOLD, 12),
+    ("RAD_GLYPH_ON",    "开",   FONT_BOLD, 9),
+    ("RAD_GLYPH_OFF",   "关",   FONT_REG,  9),
 ]
 
 
@@ -52,7 +55,7 @@ def rasterize_alpha4(text: str, font_path: Path, px_size: int) -> tuple[int, int
         img = img.crop(alpha_bbox)
     w, h = img.size
     raw = list(getattr(img, "get_flattened_data", img.getdata)())
-    alpha4 = [min(15, (v + 8) >> 4) for v in raw]
+    alpha4 = [0 if v < 12 else min(15, round(((v / 255.0) ** 0.78) * 15.0)) for v in raw]
     return w, h, alpha4
 
 

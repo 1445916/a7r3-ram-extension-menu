@@ -1,5 +1,6 @@
 #include "a7r3_radial_menu.h"
 #include "a7r3_radial_menu_font.h"
+#include "a7r3_features.h"
 #include "a7r3_sys.h"
 #include "a7r3_fb.h"
 #include "a7r3_draw.h"
@@ -11,26 +12,24 @@
 #include "a7r3_focus_bracket_view.h"
 #include "a7r3_focus_bracket.h"
 #include "a7r3_lv_wave.h"
+#include "a7r3_double_exp.h"
 
 /*
- * Circular quick menu: hold the configured shortcut key (>= 450 ms), an 8-way
- * ring appears in the centre of the screen. Four modules currently live on the
- * cardinal directions; the diagonal sectors are intentionally empty.
+ * Circular quick menu (176x176 Sony Alpha glass ring):
+ * Hold the configured shortcut key (>= 450 ms) to open.
  *
  *  index: 0 top, 1 top-right, 2 right, 3 bottom-right,
  *         4 bottom, 5 bottom-left, 6 left, 7 top-left
- *  0 top    = live LUT sidebar
- *  2 right  = display calibration sidebar
- *  4 bottom = focus bracket sidebar
- *  6 left   = live-view waveform overlay
+ *  0 top       = live LUT sidebar
+ *  1 top-right = in-camera double exposure toggle
+ *  2 right     = display calibration sidebar
+ *  4 bottom    = focus bracket sidebar
+ *  6 left      = live-view waveform toggle
  *
  * Input rules while open:
- *  - joystick (up/down/left/right keys, adjacent pairs = diagonals): highlight
- *    follows the held direction; releasing all directions clears it;
- *  - wheel/dial: first rotation highlights top; following rotations step
- *    clockwise / counter-clockwise around the ring;
- *  - releasing the long-press key triggers the highlighted module (if any),
- *    otherwise just closes the menu.
+ *  - joystick (hat / d-pad): highlights matching sector (diagonals select slot 1);
+ *  - wheel/dial: steps through available active sectors only (no dead slots);
+ *  - releasing shortcut key executes the highlighted sector.
  */
 
 #define RAD_W 176
@@ -40,23 +39,33 @@
 
 #define RAD_LONG_MS 450u
 
-/* Doubled coordinates: dx2 = 2*x - (W-1), so radius R has squared range 4*R*R. */
-#define RAD_OUT2        (4 * 86 * 86)
-#define RAD_RING2       (4 * 82 * 82)
-#define RAD_HUB2        (4 * 22 * 22)
-#define RAD_HUBRING2    (4 * 25 * 25)
+/* Doubled coordinates (dx2 = 2*x - (W-1)): radius R -> squared threshold 4*R*R */
+#define RAD_OUT2        (4 * 87 * 87)
+#define RAD_ARC2        (4 * 83 * 83)
+#define RAD_INNER2      (4 * 30 * 30)
+#define RAD_GAP_OUT2    (4 * 27 * 27)
+#define RAD_HUB_RIM2    (4 * 25 * 25)
+#define RAD_HUB2        (4 * 23 * 23)
 
 #define COL_TRANSPARENT A7R3_RGBA4444(0, 0, 0, 0)
 #define COL_HUB         A7R3_RGBA4444(1, 1, 2, 0xf)
-#define COL_WEDGE_A     A7R3_RGBA4444(2, 2, 3, 0xf)
-#define COL_WEDGE_B     A7R3_RGBA4444(3, 3, 4, 0xf)
-#define COL_SEL         A7R3_RGBA4444(0xf, 0xb, 0x2, 0xf)
-#define COL_SEL_FILL    A7R3_RGBA4444(4, 4, 6, 0xf)
-#define COL_RING        A7R3_RGBA4444(5, 5, 6, 0xf)
-#define COL_ACCENT_DIM  A7R3_RGBA4444(8, 6, 2, 0xf)
+#define COL_HUB_RIM     A7R3_RGBA4444(5, 5, 6, 0xe)
+#define COL_SEL         A7R3_RGBA4444(0xf, 0xa, 0x2, 0xf) /* Sony Alpha orange-amber */
+#define COL_SEL_HI      A7R3_RGBA4444(0xf, 0xd, 0x6, 0xf)
+#define COL_SEL_FILL_IN A7R3_RGBA4444(5, 3, 1, 0xf)
+#define COL_SEL_FILL_OT A7R3_RGBA4444(6, 4, 1, 0xf)
+#define COL_ACT_IN      A7R3_RGBA4444(2, 2, 3, 0xe)
+#define COL_ACT_OT      A7R3_RGBA4444(3, 3, 4, 0xe)
+#define COL_ACT_RIM     A7R3_RGBA4444(6, 6, 7, 0xd)
+#define COL_EMPTY_FILL  A7R3_RGBA4444(1, 1, 2, 0x8)
+#define COL_DIS_FILL    A7R3_RGBA4444(1, 1, 2, 0xa)
 #define COL_TEXT        A7R3_RGBA4444(0xf, 0xf, 0xf, 0xf)
-#define COL_TEXT_ON     A7R3_RGBA4444(0x1, 0x1, 0x1, 0xf)
-#define COL_TITLE       A7R3_RGBA4444(8, 8, 9, 0xf)
+#define COL_TEXT_DIM    A7R3_RGBA4444(7, 7, 8, 0xc)
+#define COL_TITLE       A7R3_RGBA4444(0xc, 0xc, 0xd, 0xf)
+#define COL_DOT_ON      A7R3_RGBA4444(4, 15, 7, 0xf)
+#define COL_DOT_AMBER   A7R3_RGBA4444(0xf, 0xb, 0x2, 0xf)
+#define COL_DOT_CYAN    A7R3_RGBA4444(4, 13, 15, 0xf)
+#define COL_DOT_OFF     A7R3_RGBA4444(5, 5, 6, 0xc)
 
 static int g_installed;
 static int g_ready;
@@ -111,48 +120,221 @@ static void radial_draw_glyph(int cx, int cy, const struct rad_glyph *g, uint16_
                        (int)g->w, (int)g->h, g->alpha4, color);
 }
 
+static int radial_sector_is_active_slot(int sec)
+{
+    return (sec == 0 || sec == 1 || sec == 2 || sec == 4 || sec == 6);
+}
+
+static int radial_sector_ready(int sec)
+{
+    switch (sec) {
+    case 0: return A7R3_FEAT_LUT ? a7r3_lut_view_is_ready() : 0;
+    case 1: return A7R3_FEAT_DOUBLE_EXP ? 1 : 0; /* checks gate on toggle & shows toast if gated */
+    case 2: return A7R3_FEAT_DISPLAY_CAL ? a7r3_display_cal_is_ready() : 0;
+    case 4: return A7R3_FEAT_FOCUS_BRACKET ? a7r3_focus_bracket_view_is_ready() : 0;
+    case 6: return A7R3_FEAT_LV_WAVE ? 1 : 0;
+    default: return 0;
+    }
+}
+
+static int radial_sector_on_state(int sec)
+{
+    switch (sec) {
+    case 1: return a7r3_dexp_get_enabled() ? 1 : 0;
+    case 6: return (a7r3_lv_wave_get_mode() != 0) ? 1 : 0;
+    default: return -1;
+    }
+}
+
+static void radial_draw_dot(int cx, int cy, int r, uint16_t color)
+{
+    int dy, dx;
+    int r2 = r * r;
+    for (dy = -r; dy <= r; dy++) {
+        int yy = cy + dy;
+        if (yy < 0 || yy >= RAD_H) continue;
+        for (dx = -r; dx <= r; dx++) {
+            int xx = cx + dx;
+            if (xx < 0 || xx >= RAD_W) continue;
+            if (dx * dx + dy * dy <= r2)
+                g_img[yy * RAD_W + xx] = color;
+        }
+    }
+}
+
+static const struct rad_glyph *radial_glyph_for(int sec)
+{
+    switch (sec) {
+    case 0: return &RAD_GLYPH_LUT;
+    case 1: return &RAD_GLYPH_DEXP;
+    case 2: return &RAD_GLYPH_CAL;
+    case 4: return &RAD_GLYPH_FB;
+    case 6: return &RAD_GLYPH_WAVE;
+    default: return &RAD_GLYPH_TITLE;
+    }
+}
+
+static uint16_t radial_pixel_color(int dx2, int dy2, int sel, int src)
+{
+    int d2 = dx2 * dx2 + dy2 * dy2;
+    int has_sel = (src != 0 && sel >= 0 && radial_sector_is_active_slot(sel));
+
+    if (d2 > RAD_OUT2)
+        return COL_TRANSPARENT;
+
+    /* Center glass hub */
+    if (d2 <= RAD_HUB2)
+        return COL_HUB;
+    if (d2 <= RAD_HUB_RIM2)
+        return has_sel ? COL_SEL : COL_HUB_RIM;
+    if (d2 < RAD_INNER2)
+        return COL_TRANSPARENT;
+
+    /* Floating donut-pill sector with 3 px clean radial gap */
+    {
+        int sec = radial_sector_of(dx2, dy2);
+        int is_act = radial_sector_is_active_slot(sec);
+        int is_sel = (has_sel && sec == sel);
+        int is_rdy = is_act ? radial_sector_ready(sec) : 0;
+
+        /* Carve crisp divider between neighboring sectors */
+        if (radial_sector_of(dx2 + 3, dy2) != sec ||
+            radial_sector_of(dx2 - 3, dy2) != sec ||
+            radial_sector_of(dx2, dy2 + 3) != sec ||
+            radial_sector_of(dx2, dy2 - 3) != sec)
+            return COL_TRANSPARENT;
+
+        if (!is_act) {
+            /* Subtle recessed dark-glass spacer for empty diagonal slots */
+            return (d2 > RAD_ARC2) ? A7R3_RGBA4444(3, 3, 4, 0x9) : COL_EMPTY_FILL;
+        }
+
+        if (is_sel) {
+            if (d2 > RAD_ARC2)
+                return COL_SEL;
+            /* Thin bright rim on the inner/divider border */
+            if (d2 < RAD_INNER2 + 4 * 2 * 30 ||
+                radial_sector_of(dx2 + 5, dy2) != sec ||
+                radial_sector_of(dx2 - 5, dy2) != sec ||
+                radial_sector_of(dx2, dy2 + 5) != sec ||
+                radial_sector_of(dx2, dy2 - 5) != sec)
+                return COL_SEL_HI;
+            return (d2 > 4 * 36 * 36) ? COL_SEL_FILL_OT : COL_SEL_FILL_IN;
+        }
+
+        if (!is_rdy)
+            return (d2 > RAD_ARC2) ? A7R3_RGBA4444(3, 3, 4, 0xa) : COL_DIS_FILL;
+
+        if (d2 > RAD_ARC2)
+            return COL_ACT_RIM;
+        return (d2 > 4 * 36 * 36) ? COL_ACT_OT : COL_ACT_IN;
+    }
+}
+
+static uint16_t radial_blend_aa4(uint16_t c0, uint16_t c1, uint16_t c2, uint16_t c3)
+{
+    /* Exact ceil(65536 / a) for a in 1..60 (0 errors for x <= 16*a). Avoids __aeabi_uidiv. */
+    static const uint32_t k_inv[61] = {
+        0u, 65536u, 32768u, 21846u, 16384u, 13108u, 10923u, 9363u, 8192u, 7282u,
+        6554u, 5958u, 5462u, 5042u, 4682u, 4370u, 4096u, 3856u, 3641u, 3450u,
+        3277u, 3121u, 2979u, 2850u, 2731u, 2622u, 2521u, 2428u, 2341u, 2260u,
+        2185u, 2115u, 2048u, 1986u, 1928u, 1873u, 1821u, 1772u, 1725u, 1681u,
+        1639u, 1599u, 1561u, 1525u, 1490u, 1457u, 1425u, 1395u, 1366u, 1338u,
+        1311u, 1286u, 1261u, 1237u, 1214u, 1192u, 1171u, 1150u, 1130u, 1111u,
+        1093u,
+    };
+    unsigned r = 0u, g = 0u, b = 0u, a = 0u;
+    uint16_t cs[4] = { c0, c1, c2, c3 };
+    int i;
+    for (i = 0; i < 4; i++) {
+        unsigned ai = cs[i] & 0xfu;
+        a += ai;
+        r += ((cs[i] >> 12) & 0xfu) * ai;
+        g += ((cs[i] >> 8)  & 0xfu) * ai;
+        b += ((cs[i] >> 4)  & 0xfu) * ai;
+    }
+    if (a == 0u)
+        return COL_TRANSPARENT;
+    if (a > 60u)
+        a = 60u;
+    /* Integer average using premultiplied alpha */
+    {
+        unsigned half = a >> 1;
+        uint32_t inv = k_inv[a];
+        r = ((r + half) * inv) >> 16;
+        g = ((g + half) * inv) >> 16;
+        b = ((b + half) * inv) >> 16;
+    }
+    a = (a + 2u) >> 2;
+    if (r > 15u) r = 15u;
+    if (g > 15u) g = 15u;
+    if (b > 15u) b = 15u;
+    if (a > 15u) a = 15u;
+    return A7R3_RGBA4444(r, g, b, a);
+}
+
 static int radial_render(void)
 {
     int x, y;
     int sel = g_sel;
     int src = g_sel_src;
+    int has_sel = (src != 0 && sel >= 0 && radial_sector_is_active_slot(sel));
 
     for (y = 0; y < RAD_H; y++) {
         int dy2 = y * 2 - (RAD_H - 1);
         for (x = 0; x < RAD_W; x++) {
             int dx2 = x * 2 - (RAD_W - 1);
             int d2 = dx2 * dx2 + dy2 * dy2;
-            uint16_t col = COL_TRANSPARENT;
-
-            if (d2 <= RAD_OUT2) {
-                int sec = radial_sector_of(dx2, dy2);
-                if (d2 <= RAD_HUB2) {
-                    col = COL_HUB;
-                } else if (d2 <= RAD_HUBRING2) {
-                    col = COL_ACCENT_DIM;
-                } else if (d2 > RAD_RING2) {
-                    col = (src != 0 && sec == sel) ? COL_SEL : COL_RING;
-                } else if (src != 0 && sec == sel) {
-                    if (radial_sector_of(dx2 + 5, dy2) != sec ||
-                        radial_sector_of(dx2 - 5, dy2) != sec ||
-                        radial_sector_of(dx2, dy2 + 5) != sec ||
-                        radial_sector_of(dx2, dy2 - 5) != sec)
-                        col = COL_SEL;
-                    else
-                        col = COL_SEL_FILL;
-                } else {
-                    col = (sec & 1) ? COL_WEDGE_B : COL_WEDGE_A;
-                }
+            if (d2 > (4 * 89 * 89)) {
+                g_img[y * RAD_W + x] = COL_TRANSPARENT;
+                continue;
             }
-            g_img[y * RAD_W + x] = col;
+            /* 2x2 sub-pixel anti-aliasing across the full ring (runs only when dirty) */
+            if (d2 > (4 * 21 * 21)) {
+                uint16_t c0 = radial_pixel_color(dx2 - 1, dy2 - 1, sel, src);
+                uint16_t c1 = radial_pixel_color(dx2 + 1, dy2 - 1, sel, src);
+                uint16_t c2 = radial_pixel_color(dx2 - 1, dy2 + 1, sel, src);
+                uint16_t c3 = radial_pixel_color(dx2 + 1, dy2 + 1, sel, src);
+                g_img[y * RAD_W + x] = radial_blend_aa4(c0, c1, c2, c3);
+            } else {
+                g_img[y * RAD_W + x] = COL_HUB;
+            }
         }
     }
 
-    radial_draw_glyph(88, 33, &RAD_GLYPH_LUT, COL_TEXT);
-    radial_draw_glyph(136, 88, &RAD_GLYPH_CAL, COL_TEXT);
-    radial_draw_glyph(88, 142, &RAD_GLYPH_FB, COL_TEXT);
-    radial_draw_glyph(40, 88, &RAD_GLYPH_WAVE, COL_TEXT);
-    radial_draw_glyph(88, 88, &RAD_GLYPH_TITLE, COL_TITLE);
+    /* Sector labels (exact R=56.5 px ring midline) + subtle active-state LED dots */
+    radial_draw_glyph(88, 30, &RAD_GLYPH_LUT,
+                      radial_sector_ready(0) ? COL_TEXT : COL_TEXT_DIM);
+
+    radial_draw_glyph(129, 44, &RAD_GLYPH_DEXP,
+                      radial_sector_ready(1) ? COL_TEXT : COL_TEXT_DIM);
+    radial_draw_dot(129, 57, 2,
+                    a7r3_dexp_get_enabled() ? COL_DOT_AMBER : COL_DOT_OFF);
+
+    radial_draw_glyph(145, 88, &RAD_GLYPH_CAL,
+                      radial_sector_ready(2) ? COL_TEXT : COL_TEXT_DIM);
+
+    radial_draw_glyph(88, 146, &RAD_GLYPH_FB,
+                      radial_sector_ready(4) ? COL_TEXT : COL_TEXT_DIM);
+
+    radial_draw_glyph(31, 85, &RAD_GLYPH_WAVE,
+                      radial_sector_ready(6) ? COL_TEXT : COL_TEXT_DIM);
+    radial_draw_dot(31, 98, 2,
+                    (a7r3_lv_wave_get_mode() != 0) ? COL_DOT_CYAN : COL_DOT_OFF);
+
+    /* Center hub: dynamic selected name + ON/OFF state, or idle "快捷" */
+    if (has_sel) {
+        int st = radial_sector_on_state(sel);
+        if (st >= 0) {
+            radial_draw_glyph(88, 82, radial_glyph_for(sel), COL_SEL_HI);
+            radial_draw_glyph(88, 96, st ? &RAD_GLYPH_ON : &RAD_GLYPH_OFF,
+                              st ? COL_DOT_ON : COL_TEXT_DIM);
+        } else {
+            radial_draw_glyph(88, 88, radial_glyph_for(sel), COL_SEL_HI);
+        }
+    } else {
+        radial_draw_glyph(88, 88, &RAD_GLYPH_TITLE, COL_TITLE);
+    }
 
     a7r3_fb_panel_set(RAD_X, RAD_Y, RAD_W, RAD_H, g_img);
     return 0;
@@ -165,6 +347,11 @@ static void radial_execute(int sel)
     case 0:
         a7r3_lut_view_request_open_from_menu();
         break;
+    case 1: {
+        int cur = a7r3_dexp_get_enabled();
+        a7r3_dexp_set_enabled(cur ? 0 : 1);
+        break;
+    }
     case 2:
         a7r3_display_cal_request_open_from_menu();
         break;
@@ -198,7 +385,7 @@ static int radial_blocked(void)
         return 1;
     if (a7r3_lut_view_is_open() || a7r3_display_cal_is_view_open() ||
         a7r3_focus_bracket_view_is_open() || a7r3_focus_bracket_is_running() ||
-        a7r3_fb_panel_is_active())
+        a7r3_dexp_browser_is_open() || a7r3_fb_panel_is_active())
         return 1;
     return 0;
 }
@@ -418,17 +605,25 @@ static int radial_raw_cb(unsigned code, unsigned w1, unsigned w2)
         return 0;
 
     if (delta != 0) {
+        int step = (delta > 0) ? 1 : -1;
         if (g_sel_src != 2) {
-            /* First wheel tick: highlight top. */
-            g_sel = 0;
+            /* First wheel tick: highlight top active slot. */
+            int s = 0, tries;
+            for (tries = 0; tries < 8; tries++) {
+                if (radial_sector_is_active_slot(s) && radial_sector_ready(s))
+                    break;
+                s = (s + 1) & 7;
+            }
+            g_sel = s;
             g_sel_src = 2;
             g_dirty = 1;
         } else {
-            int s = g_sel + ((delta > 0) ? 1 : -1);
-            if (s < 0)
-                s = 7;
-            else if (s > 7)
-                s = 0;
+            int s = g_sel, tries;
+            for (tries = 0; tries < 8; tries++) {
+                s = (s + step) & 7;
+                if (radial_sector_is_active_slot(s) && radial_sector_ready(s))
+                    break;
+            }
             g_sel = s;
             g_dirty = 1;
         }
