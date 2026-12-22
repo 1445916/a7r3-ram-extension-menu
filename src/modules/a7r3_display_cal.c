@@ -667,7 +667,7 @@ static int dcal_panel_cb(unsigned code, unsigned status)
         return 0;
     }
 
-    if (a7r3_lut_view_is_open() || a7r3_menu_touch_menu_open())
+    if (a7r3_lut_view_is_open() || a7r3_menu_touch_menu_open() || a7r3_fb_panel_is_active())
         return 0;
 
     if (!a7r3_input_match_shortcut(g_shortcut_mode, code))
@@ -702,7 +702,8 @@ static void open_view(void)
 {
     int i;
 
-    if (!g_dcal_ready || g_view_open || a7r3_lut_view_is_open())
+    if (!g_dcal_ready || g_view_open || a7r3_lut_view_is_open() ||
+        a7r3_fb_panel_is_active())
         return;
 
     dcal_lock_acquire();
@@ -1082,7 +1083,8 @@ void a7r3_display_cal_set_s1_exit(int enable)
 
 void a7r3_display_cal_request_open_from_menu(void)
 {
-    if (!g_dcal_ready || g_view_open || a7r3_lut_view_is_open())
+    if (!g_dcal_ready || g_view_open || a7r3_lut_view_is_open() ||
+        a7r3_fb_panel_is_active())
         return;
     a7r3_menu_exit_begin(&g_menu_exit);
 }

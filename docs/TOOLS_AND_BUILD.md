@@ -93,7 +93,7 @@ python tools/build_addon.py --src src/entries/demo_native_tab7.c --out build/dem
 # 构建内核模块（build/a7r3_fl4.ko、build/a7r3_lut_probe.ko 等）
 python tools/build_lut_kmod.py
 
-# 生成 SD 卡固化入口拷卡包 sd_card/（A7R3EXT/PLUGIN.SO、FL4.KO、LUT_PRB.KO、DUALHUD.BIN、README.txt、LUT/；已 gitignore）
+# 生成 SD 卡固化入口拷卡包 sd_card/（A7R3EXT/PLUGIN.SO、FL4.KO、LUT_PRB.KO、DUALHUD.BIN、DUALHUD2.BIN、README.txt、LUT/；已 gitignore）
 python tools/export_sd_pack.py --clean
 
 # 批量把 lut_cubes/ 下的 .cube 转为 build/custom-cubes.zplook（自动同步到 sd_card/LUT/）
@@ -109,7 +109,7 @@ python tools/gen_dcal_font.py
 # （已暂停开发的归档路线，仅供参考）编译 MD3 自绘菜单：需额外 `pip install Pillow`，并运行 python tools/gen_md3_assets.py
 # python tools/build_addon.py --src src/legacy/demo_cert_entry.c --out build/demo_cert_entry_ram.so
 
-# 手动从本地 viewStlrec.uxc 或已连接相机只读生成受忽略的本地 Dual-HUD 载荷
+# 手动从本地 viewStlrec.uxc 或已连接相机只读生成受忽略的本地 Dual-HUD V1/V2 载荷（dual_hud_payload.bin + dual_hud_v2_payload.bin）
 python tools/gen_dual_hud_payload.py --from-camera
 ```
 

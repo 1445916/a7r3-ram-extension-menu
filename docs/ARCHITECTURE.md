@@ -17,7 +17,8 @@ flowchart TD
     UI --> TAB7["原生第 7 大类扩展\n(a7r3_native_tab7.c)\nCmnViewSettingNode + PAS_MenuListTab"]
     UI --> MTOUCH["纯 RAM 菜单触摸控制\n(a7r3_menu_touch.c)\nRW vtable 跟踪 + OSAL 队列注入"]
     UI --> INP["输入接管 & EV 波轮屏蔽\n(a7r3_input.c)\nosal_rcv_msg_tmo GOT + InfraInput"]
-    UI --> HUD["水平仪+直方图同显\n(a7r3_dual_hud.c)\ngetResID + UserGetLayoutMode"]
+    UI --> HUD["水平仪+直方图同显 V2\n(a7r3_dual_hud.c + a7r3_disp_state.c)\ngetResID + UserGetLayoutMode + LkmGetLayoutMode"]
+    UI --> LVW["实时示波器 + 音量条避让\n(a7r3_lv_wave.c + a7r3_audio_pos.c)\n640px UYVY + VDF 同步 + ACT_AudioLevelMeter"]
     UI --> PB["相册对焦点显示\n(a7r3_pb_focus.c)\nFeaCore + PlayStillSingle + ViewSinglePb"]
     UI --> SFX["电子快门自定义音效\n(a7r3_shutter_sfx.c)\nObjStillRecorder + PrFILE2 + ADF 异步发声"]
     UI --> LUT["自定义 LUT 与 1/4 屏浮窗\n(a7r3_lut.c + a7r3_lut_view.c + a7r3_kmod.c)\nZPLOOK01/ZVLOOK01 + a7r3_fl4.ko 双 Bank Ping-Pong ABI v2"]
@@ -67,7 +68,10 @@ A7R3 v3.10 显示子系统使用三块 `640×480`、`RGBA4444`（每像素 2 字
 
 即使接管了输入，原生 GPU/OSD 线程在刷新指示图标时仍可能局部覆写显存。`a7r3_fb.c` 采用双重保护：
 1. **互质步长条带抽检**：全屏分 60 条带，每带 32 点抽样，步长 `BAND_STEP = 79`（与每行 `320` 个 `uint32_t` 互质），避免漏检特定列宽度的横条，并辅以工作线程每 5 ms 轮询 2 个全带的 100% 逐字巡检。
-2. **`ioctl` GOT 钩子 (`libObj + 0x0121cad0`)**：在原生图形提交/等待渲染 `ioctl` 前后立刻修复脏条带，彻底消除原生图标穿透闪烁。
+2. **`ioctl` + `SetEntry_OsdImageSizeInfo` 双同步钩子 (`libObj + 0x0121cad0` / `0x0121a504`)**：
+   - 主路径挂载 `C_DataflowInfra_StdData_OSD::SetEntry_OsdImageSizeInfo`（`libObj + 0x0121a504`），在 VDF 扫描输出 `PA0`（`flipA`/`flipB`）之前 **1:1 严格同步**合成叠加层，彻底消除像素闪烁与被原厂 UI 遮挡问题；
+   - 视频模式下 `SetEntry_OsdImageSizeInfo` 超过 `150 ms` 未活跃时，自动回退至 `ioctl (0xc0048211)` 混合路径。
+   - `/dev/mem` 打开标志统一使用八进制 `A7R3_O_SYNC = 04010000`（`O_SYNC`）。
 
 ### MD3 UI 与交互设计 (`demo_cert_entry.c`)
 
@@ -101,11 +105,26 @@ A7R3 v3.10 显示子系统使用三块 `640×480`、`RGBA4444`（每像素 2 字
 
 ---
 
-## 6. 水平仪与实时直方图同显 (`a7r3_dual_hud.c`)
+## 6. 水平仪与实时直方图同显 V2 (`a7r3_dual_hud.c` + `a7r3_disp_state.c`)
 
-原生状态下「电子水平仪」与「实时直方图」互斥（由 `viewUnified2.so` 的布局模式门控及外层布局资源决定）。为遵守零固件资源分发的合规原则，`.so` 产物本身**不内嵌任何 Sony 布局字节**；注入工具在部署时会从本机已合法提取的 `viewStlrec.uxc` 或已连接相机只读提取并校验 SHA-256 指纹后，生成带魔数（`DHUD`）与 FNV-1a-32 校验和的运行时二进制缓存 `build/dual_hud_payload.bin` 并上传至相机纯内存 `/tmp_bt/dual_hud_payload.bin`。`a7r3_dual_hud_install()` 在安装钩子前一次性将其读入静态缓冲区 `g_dual_level_rec`（安装后零文件 I/O）；若 `/tmp_bt/dual_hud_payload.bin` 缺失或校验失败，模块自动回退至安全透传模式（并在菜单中置灰）且保留 `UserGetLayoutMode` 对相册 DISP 状态的监听。启用完整同显时由 4 个原子钩子协同工作：
-1. **`libObj.so` `getResID` GOT (`0x0121a5c0`) + `RecDtor` GOT (`0x0121a51c`)**：当调用方来自 `ResourceLayoutParser`（`0x0059feca`）且读取水平仪外层布局资源 `RES_ID_LEVEL_OUTER (0x02008029)` 时，保存原对象首字并将之临时指向静态缓冲区中的 32 控件内联 `RecordPtr` 载荷 `g_dual_level_rec`，使其同时声明水平仪与直方图控件；并在 `RecDtor` 析构前恢复原首字避免释放静态内存。
-2. **`viewUnified2.so` `UserGetLayoutMode` GOT (`0x008cd0fc`) & 路由虚表槽 (`0x008602d4`)**：在 Gate 1 调用点（`0x001ae78c`）以及路由判定函数放行直方图控件 ID（`0xc96d8ddc`）映射至新主控容器（`0xd1153927`），实现同屏叠加且保留正常切换其他 DISP 模式的能力。
+原生状态下「电子水平仪」(`0x29`, mode 4) 与「实时直方图」(`0x2a`, mode 5) 互斥。为遵守零固件资源分发的合规原则，`.so` 产物**不内嵌任何 Sony 布局字节**；注入工具在部署时会从本机已合法提取的 `viewStlrec.uxc` 或已连接相机只读提取并校验 SHA-256 指纹后，生成两个带魔数与 FNV-1a-32 校验和的运行时缓存并上传至纯内存 `/tmp_bt/`：
+- **`dual_hud_v2_payload.bin`**（`5,021` B，magic `DHU2`，SD 回退 `A7R3EXT\DUALHUD2.BIN`）：默认优先加载，包含 `REC29`（`0x26` 全信息 + 克隆 `0xd1153927` 直方图 + 克隆 `0xd1163927` 水平仪，`2,491` B）与 `REC2A`（`0x2a` 直方图 + 克隆 `0xd1163927` 水平仪，`2,514` B）。加载后默认开启 `g_dual_enabled = 1`（仍可由菜单 `dual_hud` 或 `CONFIG.CFG` 覆盖）。
+- **`dual_hud_payload.bin`**（`2,392` B，magic `DHUD`，SD 回退 `A7R3EXT\DUALHUD.BIN`）：无 V2 载荷时的旧版回退路径（仅 `0x29` 水平仪 + 直方图）。
+
+### V2 最终页面映射（其余页面 100% 原厂未动）
+- **`0x29` (`LEVEL`, mode 4)** → 全信息（含 `M`、卡信息 `->1 JPEG ...`、常亮电池图标与 `%`、顶栏/左右竖栏/底栏）+ 数字水平仪 + 左移直方图（`x=430`）。
+- **`0x2a` (`HISTOGRAM`, mode 5)** → 数字水平仪 + 左移直方图（`x=430`），无顶部/侧栏泄漏。
+- **`0x26` (`WITH_INFO`) / `0x27` (`INFO_OFF`) / `0x28` (`GRAPH`) / `mode 6`（黑底大字信息页）** → 100% 原厂未动（`mode 6` 下实时波形图自动隐藏；Tab 7 开关文案为「DISP同显增强」）。
+
+### 关键协同钩子（零 `master_camera.uxc` 槽表改写）
+1. **`libObj.so` `getResID` GOT (`0x0121a5c0`) + `RecDtor` GOT (`0x0121a51c`)**：独占 `getResID` 钩子并转发给 `a7r3_disp_state_on_res(res_id)`，消除与 `a7r3_disp_state.c` 的 GOT 冲突。调用方来自 `ResourceLayoutParser`（`0x0059feca`）时，在 `g_real_mode == 4 && res == 0x02008026` 换入 `g_dual_rec29`，在 `res == 0x0200802a` 换入 `g_dual_rec2a`，并在 `~RecordPtr` 前还原原 `w0`。
+2. **`viewUnified2.so` `UserGetLayoutMode` GOT (`0x008cd0fc`) & 路由虚表槽 (`0x00860434` / `0x00860174`)**：
+   - `switchLcdDisp` 选型点（`0x001b1f24`）记录 `g_real_mode`，当 `mode == 4` 返回 `1` 让原厂原生创建 `LayoutST_NORMAL_WITH_INFO_LR` C++ 对象（避免对象/控件 ID 不匹配崩溃）；
+   - Gate 1（`0x001ae78c`）将 `mode == 4` 映为 `5`（启用直方图）；Gate 2（`0x001ae7d8`）将 `mode == 4/5` 映为 `4`（启用水平仪）；其余 `dev == 0` 查询（排除 `0x001b1f06`）在 `mode == 4` 下返回 `1`；
+   - `WITH_INFO` 路由槽（`0x00860434`，实地址 `0x0017a5e1`）在 `g_real_mode == 4` 时将直方图/水平仪路由至 `0xd1153927` / `0xd1163927` → `0x984516c0`；`HIST` 路由槽（`0x00860174`，实地址 `0x001796e9`）补加水平仪路由。
+3. **`viewUnified2.so` `LkmLayoutModeMngrIF::GetLayoutMode(int dev)` GOT (`0x008ccfd0`, 实地址 `0x003e48e9`)**：修正为正确的单参数 `static` 签名（`dev` 在 `r0`），在 `g_real_mode == 4 && mode == 4 && dev == 0` 时返回 `1`，无需硬编码图标白名单即可完整显示 `M`、卡信息及全套图标。
+4. **`viewUnified2.so` `LayoutableWidgetBase::setDispState` GOT (`0x008cc5fc`)**：原厂在模型属性 `0x171 == 4/5` 时会于 `t ≈ 2.7s` 经 `0x004bf7b6` / `0x004bf7d8` / `0x004bfa24` 隐藏电池图标与百分比；仅在 `g_dual_has_v2 && g_dual_enabled && g_real_mode == 4` 时跳过这 3 处 `setDispState(0)`，使电池在 `0x29` 上保持常亮。
+5. **直方图左移 (`a7r3_disp_state.c`)**：对 `master_camera.uxc + 0x7cd5` 执行 2 字节 COW 补丁（`ACT_Histogram pos.x: 500 → 430`），退出时对称还原为 `500`。
 
 ---
 
@@ -137,8 +156,9 @@ A7R3 v3.10 显示子系统使用三块 `640×480`、`RGBA4444`（每像素 2 字
    - `+0x000000`：`640×426`（3:2 有效画面，行距 `1280 B`，容器 `640×480×2 = 0x096000 B`，尾部行 `426..479` 为粉色 `U/V≈175` 填充）
    - `+0x096000`：`320×213` 半分辨率（3:2 有效画面，行距 `640 B`，容器 `320×240×2 = 0x025800 B`；16:9 为 `320×180`，4:3 为 `320×240`）
    - `+0x0bb800`：`160×106` 1/4 分辨率（`160×120×2` 容器）
-2. **读取策略**：`a7r3_lv_wave.c` 在拍照模式下映射 `+0x096000` 半分辨率 UYVY（宽 `320 px`），自动探测当前画幅有效高度（适配 3:2 / 16:9 / 4:3）以跳过末尾粉色填充行；切入视频模式时 `0x00030700` 停止更新，模块自动无缝切换至片上 SRAM 双缓冲（`DMM type 0x80203264`，`0xFE060000 / 0xFE07FE00`，每槽 `0x0001FE00` = `17 × 240 × 16` 条带转置 UYVY），按零除法定点重采样解包为 `320×180` 标准 UYVY 供示波器渲染。
-3. **模式与交互**：支持 4 种模式——亮度波形（含 41% / 70% IRE 基准线与 H/L/P 统计）、RGB 分量示波器、波形 + 矢量示波器、11 档伪色（False Color）。单击切换模式，双击放大/还原；进入 MENU、`Fn`、白平衡（WB）、LUT 浮窗、DCAL 或相册回放时自动隐藏。
+2. **读取策略与自动避让**：`a7r3_lv_wave.c` 在拍照模式下优先使用 `640` 宽 full-res UYVY 金字塔（`+0x000000`，动态自适应 3:2/16:9/4:3 有效行高）；切入视频模式时 `0x00030700` 停止更新，自动无缝切换至片上 SRAM 双缓冲（`DMM type 0x80203264`，`0xFE060000 / 0xFE07FE00`）。横向位置由 `a7r3_disp_state_on_res()` 驱动自动避让：`0x26`（`WITH_INFO`）、开启 V2 时的 `0x29`（`LEVEL`）以及视频信息/图表页置 `g_left_bar = 1`（`ox = 68`，避开 `x=0..61` 左侧竖栏）；`0x27`、`0x28`（`GRAPH` 刻度条页）、`0x2a`（`HIST`）等无左栏页置 `g_left_bar = 0`（`ox = 4`，贴左）。
+3. **视频音量条多实例避让 (`a7r3_audio_pos.c`)**：挂钩 `viewUnified2.so` 可写虚表槽 `0x008b2a90`（`ACT_AudioLevelMeter` slot[80]），仅在 UI 线程调用 `libObj.so` `Widget::{getLocalPos, setLocalPos}`（`0x005c8ff3` / `0x005c8fe5`），最多追踪 8 个实例；当实时波形图开启时将 `CH1`/`CH2` 移至 `(300.0f, 68.0f)`（渲染区 `x=304..538, y=92..135`），关闭或退出时在 UI 线程精确还原各实例原坐标。
+4. **模式与交互**：支持 4 种模式——亮度波形（含 41% / 70% IRE 基准线与 H/L/P 统计）、RGB 分量示波器、波形 + 矢量示波器、11 档伪色（False Color）。单击切换模式，双击放大/还原；进入 MENU、`Fn`、白平衡（WB）、LUT 浮窗、DCAL 或相册回放时自动隐藏。
 
 ---
 
@@ -229,6 +249,7 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 - **绘制**：`a7r3_draw_*_s`（`src/core/a7r3_draw.{h,c}`）为带 stride 的绘制原语，字模由 `tools/gen_lut_view_font.py` 预渲染为 4-bit CJK 掩码头文件 `a7r3_lut_view_font.h`。
 - **触发与输入**：取景页长按 `Fn / MENU / C1 / C2 / C3 / C4`（`A7R3_KEY_C1..C4`，`a7r3_input_set_panel_cb`）唤出；浮窗打开期间由 `a7r3_input.c` 在 `osal_rcv_msg_tmo` 分流方向键（上下选项、左右调值），支持左右停靠与「半按快门退出」开关。
 - **菜单内唤出**：二级菜单「打开实时 LUT 浮窗」通过 `a7r3_menu_touch.c` 的退出状态机 `a7r3_menu_exit_begin/cancel/step` 轮询菜单关闭并稳定 200ms 后弹出浮窗（该路径实机仍有异常，见 [TODO.md](TODO.md) 已知问题）。
+- **八向圆形快捷菜单**（`a7r3_radial_menu.c/.h`，字模 `a7r3_radial_menu_font.h` 由 `tools/gen_radial_menu_font.py` 生成）：复用与 LUT/屏幕校色相同的 `a7r3_fb_panel_*` 稳定面板（176×176，屏幕中央 x=232,y=152，保存/恢复底层像素，每次 present 后重绘），不使用实时示波器的 fast overlay 路径。长按 `radial.shortcut`（0=关/1=Fn/2=MENU/3..6=C1..C4，0.45s）后显示无高亮的八扇区圆盘；摇杆方向为独立 code `0x70f7`，其 status 是方向位掩码（硬件位：上=1、下=2、左=4、右=8；代码内转换成上/右/下/左后查 8 向扇区），相邻位同时按下 = 对角高亮，status=0 = 松开清零；波轮/转盘事件首次高亮上方，之后按方向顺时针/逆时针循环；松开长按键时执行高亮扇区：上=LUT 浮窗、右=屏幕校色、下=包围对焦浮窗、左=实时取景示波器（切换其当前模式的开关），其余四斜向留空。新增独立输入槽 `a7r3_input_set_radial_key_cb` / `a7r3_input_set_radial_raw_cb`；与 LUT、屏幕校色、包围、EV 长按波轮四者快捷键互斥（共 5 路）。实时波形图仍用 overlay 主槽（会盖在 panel 上方），圆盘打开期间 `a7r3_lv_wave_tick` 调用 `lv_hide()` 隐藏波形，关闭后自动恢复。
 
 ## 13. 机背屏幕校色 (`a7r3_display_cal.c`)
 
@@ -237,9 +258,14 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 - **实时浮窗与对比**：复用 `a7r3_fb_panel_*` 的 1/4 屏侧边栏，`Fn` 一键对比原厂（恢复单位矩阵），字模来自 `tools/gen_dcal_font.py`。
 - **SD 持久化**：`a7r3_shutter_sfx_write_sd_file` 在 `/dev/mmc` 守卫下写入统一配置 `A7R3EXT\CONFIG.CFG`（FAT32 `pf2_*` / exFAT `mcmn_drv_tntfs_*`，由 `a7r3_config.c` 管理），启动时自动读取；找不到时回退读取旧版 `A7R3EXT\DCAL.CFG` 迁移。仅写 SD 卡，不写机内 Flash。
 
-## 14. 包围对焦 (`a7r3_focus_bracket.c`)
+## 14. 包围对焦 (`a7r3_focus_bracket.c` / `a7r3_focus_bracket_view.c`)
 
-在取景页由快门触发，按设定的张数（`3~99`）、步幅（`1~10` 步）与方向自动切入 MF 并经 `viewUnified2.so` 的 `CmnViewModelWrpCameraWPHFocusDrive` 对焦驱动步进、连拍，可选「拍完回原点」与「照片以组显示」（钩 `libObj.so` / `libmpr.so` 连拍组接口）；偏移均为 v3.10 `viewUnified2.so` Thumb-2 / `libObj.so` GOT 已验证地址。
+在取景页由快门触发，按设定的张数（`3~99`）、步幅（`1~10` 步）与方向自动切入 MF 并经 `viewUnified2.so` 的 `CmnViewModelWrpCameraWPHFocusDrive` 对焦驱动步进、连拍，可选「拍完回原点」与「照片以组显示」（钩 `libObj.so` / `libmpr.so` 连拍组接口）；偏移均为 v3.10 `viewUnified2.so` Thumb-2 / `libObj.so` GOT 已验证地址。包围对焦序列开始时通过已钩住的 `CmnViewProcessDataMgr` 原生设置读写（`a7r3_native_tab7_get_native_value/set_native_value`）读取「自动检视」当前值（proc_id `0x44`），临时设为 `3`（关），序列清理时恢复原值。`CmnViewModelWrpStlRecAutoReview::stopAutoReview()`（`0x002d0409`）实测调用 118 次对自动检视预览无效，已弃用。所有原生 set 写入以 `SDK_NATIVE_SET=proc:val` 记入日志。
+
+- **侧栏浮窗**（`a7r3_focus_bracket_view.c/.h`，字模 `a7r3_focus_bracket_font.h` 由 `tools/gen_fb_view_font.py` 生成）：与 LUT/屏幕校色共用 `a7r3_fb_panel_*` 的 168×260 不透明左侧栏（同一时间只允许一个浮窗），只保留 4 行：开始/停止、张数、步幅、方向。菜单项「打开包围对焦浮窗」先走 `a7r3_menu_exit_step` 退出原生菜单再绘制；新增独立输入槽 `a7r3_input_set_fbview_cb`，`fb.shortcut`（0=关 / 1=Fn / 2=MENU / 3..6=C1..C4）长按 0.45s 为**开/关切换**：浮窗（侧栏或计数小窗）未显示时长按打开完整侧栏，已显示时再长按则关闭；拍摄中用户长按关闭后本轮不再自动弹出（下一次新序列开始时恢复自动计数）。快捷键与 LUT、屏幕校色、EV 长按波轮四者互斥。
+- **拍摄中收缩计数**：序列运行（`a7r3_focus_bracket_is_running()`）后浮窗自动缩成 112×52 的 `已完成/总张数` 小窗，数据来自 `a7r3_focus_bracket_get_done_count()/get_total_count()`。`fb.hud`（菜单「拍摄时状态常驻」，默认开）开启时即使从原生菜单启动序列也会自动显示计数窗，并在结束后保留最终计数；关闭时恢复原有短 toast 提示逻辑。`a7r3_focus_bracket_reset()` 同时复位 `fb.hud`。
+- **配置键**：`fb.hud`、`fb.shortcut` 新增在 `a7r3_config.c`，随统一 `A7R3EXT\CONFIG.CFG` 持久化；原生二级菜单「包围对焦设置」由 1 页扩为 2 页（第 2 页：拍摄时状态常驻 / 浮窗快捷键 / 打开包围对焦浮窗，PROC ID `0x7f4c..0x7f4e`）。
+- **围绕焦点模式**（`fb.dir = 2`，菜单「围绕焦点」）：以当前对焦点为中心，先向近端移动 `N/2` 个步进到最近端起点，再按近→远拍摄奇数 `N` 张（中心位于正中一张）；`拍完回原点` 在围绕模式下回到中心焦点。取景按快门只作为触发：等待期间 `a7r3_long_exp_set_s2_on_block(1)` 让 `a7r3_fl4.ko` 的长曝补丁临时屏蔽 RTOS 的 `S2_ON` 处理（同时 `fb_key_intercept_cb` 在 `g_fb_center_arm` 时吞掉 S2 全按输入事件），触发后立即恢复，因此物理全按不会在中心产生照片；随后自动移到起点再拍，每组最后恢复长曝模块的常规 S2 阻断状态。近、远→近两种模式触发方式不变。张数选项统一为 `5~21` 的奇数（`5/7/9/11/13/15/17/19/21`），步进保持原有 10 档不变。
 
 ## 15. 视频增强与实验性 H.265 (`a7r3_video_mod.c` / `a7r3_hevc_mux.c`)
 
@@ -259,8 +285,8 @@ DSP / 音频服务异步播放 (< 1ms 投递返回，连拍不堵队列)
 
 ## 18. 固化入口与 SD 卡部署 (`tools/export_sd_pack.py`)
 
-`export_sd_pack.py --clean` 生成可直接拷贝到卡根目录的 `sd_card/`（已 gitignore）：`A7R3EXT/PLUGIN.SO`、`A7R3EXT/FL4.KO`、`A7R3EXT/LUT_PRB.KO`、`A7R3EXT/DUALHUD.BIN`、`A7R3EXT/README.txt`、`LUT/default-18.bin`。固化入口由用户**开机后手动触发注入**，不会开机自动执行，因此无开机死循环风险。同一 `demo_native_tab7_ram.so` 同时支持 USB 注入与 SD 自加载（成功时弹出 `"EXT LOADED"` 提示）。
+`export_sd_pack.py --clean` 生成可直接拷贝到卡根目录的 `sd_card/`（已 gitignore）：`A7R3EXT/PLUGIN.SO`、`A7R3EXT/FL4.KO`、`A7R3EXT/LUT_PRB.KO`、`A7R3EXT/DUALHUD.BIN`、`A7R3EXT/DUALHUD2.BIN`、`A7R3EXT/README.txt`、`LUT/default-18.bin`。固化入口由用户**开机后手动触发注入**，不会开机自动执行，因此无开机死循环风险。同一 `demo_native_tab7_ram.so` 同时支持 USB 注入与 SD 自加载（成功时弹出 `"EXT LOADED"` 提示）。
 
 ## 19. 主循环与初始化顺序 (`src/entries/demo_native_tab7.c`)
 
-`demo_native_tab7_ram.so` 构造函数拉起 `native_tab7_worker`，安装顺序：`fb ioctl 钩子 → input → pb_focus → pb_wave → lv_wave → ai_bridge（实验性）→ shutter_sfx → dual_hud → menu_touch → gesture → frame_mask → kmod_ensure_fl4（必须在 shutter_sfx 之后、lut 之前）→ lut → bulb14 → aspect43 → staple_track → wifi5g → focus_bracket → video_mod → display_cal → perf_fix → rear_lcd60 → lut_view → long_exp → ev_dial → native_tab7`（成功后 `config_load_and_apply`）。主循环按周期调用各模块 `tick`（`display_cal` + `config` 每 150 ms、`pb_wave` 每 100 ms，其余每轮：`gesture` / `menu_touch` / `pb_focus` / `lv_wave` / `frame_mask` / `lut_view` / `display_cal_view` / `long_exp` / `ev_dial`）。卸载按相反顺序还原全部 GOT / `vptr` 与显存。
+`demo_native_tab7_ram.so` 构造函数拉起 `native_tab7_worker`，安装顺序：`fb ioctl + VDF 钩子 → input → pb_focus → pb_wave → lv_wave → audio_pos → disp_state → ai_bridge（实验性）→ shutter_sfx → dual_hud（独占 getResID 并转发 disp_state_on_res）→ menu_touch → gesture → frame_mask → kmod_ensure_fl4（必须在 shutter_sfx 之后、lut 之前）→ lut → bulb14 → aspect43 → staple_track → wifi5g → focus_bracket → video_mod → display_cal → perf_fix → rear_lcd60 → lut_view → focus_bracket_view → long_exp → ev_dial → radial_menu → native_tab7`（成功后 `config_load_and_apply`）。主循环按周期调用各模块 `tick`（`display_cal` + `config` 每 150 ms、`pb_wave` 每 100 ms，其余每轮：`gesture` / `menu_touch` / `pb_focus` / `lv_wave` / `radial_menu` / `frame_mask` / `lut_view` / `display_cal_view` / `focus_bracket_view` / `long_exp` / `ev_dial`），并同步 `audio_pos_set_moved(lv_wave != OFF)`。卸载按相反顺序还原全部 GOT / `vptr` / COW 页与显存。

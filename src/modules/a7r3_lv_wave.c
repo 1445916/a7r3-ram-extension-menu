@@ -13,9 +13,16 @@
 #include "a7r3_menu_touch.h"
 #include "a7r3_lut_view.h"
 #include "a7r3_display_cal.h"
+#include "a7r3_radial_menu.h"
+#include "a7r3_disp_state.h"
+#include "a7r3_dual_hud.h"
 
 #define MAP_PHYS        0x240c5000UL
 #define MAP_LEN         0x004c5000UL           /* covers 0x240c5200..0x2458a200 */
+#define LV_FULL_OFF     0x000000u              /* full-res 640-wide UYVY pyramid level 0 */
+#define LV_FULL_W       640u
+#define LV_FULL_MAX_H   480u
+#define LV_FULL_STRIDE  1280u
 #define LV_HALF_OFF     0x096000u              /* half-res 320-wide UYVY pyramid offset */
 #define LV_SRC_W        320u
 #define LV_SRC_MAX_H    240u
@@ -30,7 +37,8 @@
 #define LV_FC_BG_W      320u
 #define LV_FC_BG_H      240u
 
-#define LV_X            24
+#define LV_X_FLUSH      4                      /* flush left when left icon column is hidden */
+#define LV_X_BAR        68                     /* shifted right clear of x=0..61 left icon column */
 #define LV_Y            296                    /* bottom-left above shooting info bar (y=424..480) */
 #define LV_BIG_Y        80
 #define LV_REFRESH_MS   85u                    /* ~12 fps */
@@ -67,6 +75,11 @@ static int g_shown;
 static unsigned g_slot;
 static unsigned g_slot_sig[LV_SLOT_COUNT];
 static int g_sigs_init;
+static unsigned g_full_active_h = 426u; /* 3:2 default; dynamically promotes to 480 or drops to 360 */
+static unsigned g_full_band_sig[LV_SLOT_COUNT][3];
+static unsigned g_full_band_init_mask;
+static unsigned g_full_169_streak;
+static unsigned g_full_32_streak;
 static unsigned g_mv_slot;
 static unsigned g_mv_sig[2];
 static int g_mv_sigs_init;
@@ -295,16 +308,16 @@ static void lv_draw_horiz_grid(unsigned x0, unsigned x1, uint16_t bg, uint16_t g
     }
 }
 
-static void lv_build_x_edges(uint16_t *xs, unsigned ncols)
+static void lv_build_x_edges(uint16_t *xs, unsigned src_w, unsigned ncols)
 {
-    unsigned step_fp = lv_udiv(LV_SRC_W << 16, ncols);
+    unsigned step_fp = lv_udiv(src_w << 16, ncols);
     unsigned acc = 0u, i;
 
     for (i = 0u; i < ncols; i++) {
         xs[i] = (uint16_t)(acc >> 16);
         acc += step_fp;
     }
-    xs[ncols] = (uint16_t)LV_SRC_W;
+    xs[ncols] = (uint16_t)src_w;
 }
 
 static inline void lv_acc_lum_row(unsigned c, unsigned lum, int enlarged)
@@ -319,67 +332,135 @@ static inline void lv_acc_lum_row(unsigned c, unsigned lum, int enlarged)
     }
 }
 
-static const volatile uint8_t *lv_slot_half(unsigned idx)
+static const volatile uint8_t *lv_slot_full(unsigned idx)
 {
     if (idx >= LV_SLOT_COUNT)
         idx = 0u;
-    return g_lv + g_slot_off[idx] + LV_HALF_OFF;
+    return g_lv + g_slot_off[idx] + LV_FULL_OFF;
 }
 
 static unsigned lv_slot_signature(const volatile uint8_t *buf)
 {
-    static const unsigned rows[4] = { 28u, 72u, 118u, 162u };
-    static const unsigned cols[4] = { 48u, 120u, 200u, 272u };
+    static const unsigned rows[4] = { 56u, 144u, 236u, 324u };
+    static const unsigned cols[4] = { 96u, 240u, 400u, 544u };
     unsigned r, c, sig = 0x811c9dc5u;
     for (r = 0u; r < 4u; r++) {
-        unsigned roff = rows[r] * LV_SRC_STRIDE;
+        unsigned roff = rows[r] * LV_FULL_STRIDE;
         for (c = 0u; c < 4u; c++)
             sig = (sig ^ buf[roff + cols[c] * 2u + 1u]) * 16777619u;
     }
     return sig;
 }
 
-static unsigned lv_detect_active_h(const volatile uint8_t *buf)
+static unsigned lv_full_band_sig(const volatile uint8_t *buf, unsigned y0, unsigned y1)
+{
+    unsigned r, c, sig = 0x811c9dc5u;
+    for (r = y0; r <= y1; r += 12u) {
+        const volatile uint8_t *row = buf + r * LV_FULL_STRIDE;
+        for (c = 64u; c < 580u; c += 64u)
+            sig = (sig ^ row[c * 2u + 1u]) * 16777619u;
+    }
+    return sig;
+}
+
+static void lv_full_update_active_h(unsigned slot, const volatile uint8_t *buf)
+{
+    unsigned bit = 1u << (slot & 7u);
+    unsigned s0 = lv_full_band_sig(buf, 220u, 328u);
+    unsigned s1 = lv_full_band_sig(buf, 372u, 420u);
+    unsigned s2 = lv_full_band_sig(buf, 434u, 470u);
+
+    if (slot >= LV_SLOT_COUNT)
+        return;
+    if ((g_full_band_init_mask & bit) == 0u) {
+        g_full_band_sig[slot][0] = s0;
+        g_full_band_sig[slot][1] = s1;
+        g_full_band_sig[slot][2] = s2;
+        g_full_band_init_mask |= bit;
+        return;
+    }
+    if (s2 != g_full_band_sig[slot][2]) {
+        g_full_active_h = 480u;
+        g_full_169_streak = 0u;
+        g_full_32_streak = 0u;
+    } else if (s1 != g_full_band_sig[slot][1]) {
+        g_full_169_streak = 0u;
+        if (g_full_active_h < 426u) {
+            g_full_active_h = 426u;
+        } else if (g_full_active_h > 426u) {
+            if (++g_full_32_streak >= 4u) {
+                g_full_active_h = 426u;
+                g_full_32_streak = 0u;
+            }
+        }
+    } else if (s0 != g_full_band_sig[slot][0]) {
+        g_full_32_streak = 0u;
+        if (++g_full_169_streak >= 5u) {
+            g_full_active_h = 360u;
+            g_full_169_streak = 0u;
+        }
+    }
+    g_full_band_sig[slot][0] = s0;
+    g_full_band_sig[slot][1] = s1;
+    g_full_band_sig[slot][2] = s2;
+}
+
+static unsigned lv_detect_active_h(unsigned slot, const volatile uint8_t *buf, unsigned src_w,
+                                   unsigned src_stride, unsigned max_h)
 {
     int r;
-    for (r = (int)LV_SRC_MAX_H - 1; r >= 160; r -= 2) {
-        const volatile uint8_t *row = buf + (unsigned)r * LV_SRC_STRIDE;
+    int min_r = (int)((max_h * 2u) / 3u);
+    unsigned step_x = (src_w > 32u) ? ((src_w - 32u) >> 4) : 1u;
+    unsigned pad_h = max_h;
+
+    if (max_h == LV_FULL_MAX_H)
+        lv_full_update_active_h(slot, buf);
+
+    for (r = (int)max_h - 1; r >= min_r; r -= 2) {
+        const volatile uint8_t *row = buf + (unsigned)r * src_stride;
         unsigned usum = 0u, vsum = 0u, i;
         for (i = 0u; i < 16u; i++) {
-            unsigned col = (16u + i * 18u) & ~1u;
+            unsigned col = (16u + i * step_x) & ~1u;
             usum += row[col * 2u];
             vsum += row[col * 2u + 2u];
         }
         if ((usum >> 4) <= 155u || (vsum >> 4) <= 155u) {
-            unsigned h = (unsigned)r + 1u;
-            return (h > LV_SRC_MAX_H) ? LV_SRC_MAX_H : h;
+            pad_h = (unsigned)r + 1u;
+            break;
         }
     }
-    return 213u;
+    if (max_h == LV_FULL_MAX_H) {
+        if (pad_h < g_full_active_h && pad_h >= 340u)
+            return pad_h;
+        return g_full_active_h;
+    }
+    return (pad_h > max_h) ? max_h : pad_h;
 }
 
-static void lv_render_luma(const volatile uint8_t *buf, unsigned src_h, int enlarged)
+static void lv_render_luma(const volatile uint8_t *buf, unsigned src_w,
+                           unsigned src_stride, unsigned src_h, int enlarged)
 {
     static const uint16_t ire41_col = A7R3_RGBA4444(2,  9, 7, 0xD);
     static const uint16_t ire70_col = A7R3_RGBA4444(10, 7, 2, 0xD);
     static const uint16_t lbl_col   = A7R3_RGBA4444(11, 11, 11, 0xF);
     uint16_t xs[LV_BG_W + 1u];
     unsigned w = g_cur_w, h = g_cur_h;
-    unsigned rstep = enlarged ? 2u : 3u;
-    unsigned gain  = enlarged ? 3u : 2u;
+    int is_full    = (src_w >= LV_FULL_W);
+    unsigned rstep = is_full ? (enlarged ? 4u : 6u) : (enlarged ? 2u : 3u);
+    unsigned gain  = is_full ? (enlarged ? 2u : 1u) : (enlarged ? 3u : 2u);
     int t_sc       = enlarged ? 2  : 1;
     unsigned c, r, y;
     unsigned total = 0u, hi_clip = 0u, lo_clip = 0u, max_lum = 0u;
 
-    lv_build_x_edges(xs, w);
+    lv_build_x_edges(xs, src_w, w);
     lv_clear_cnt(w, h);
     for (y = 2u; y < src_h; y += rstep) {
-        const volatile uint8_t *row = buf + (unsigned long)y * LV_SRC_STRIDE;
+        const volatile uint8_t *row = buf + (unsigned long)y * src_stride;
         for (c = 0u; c < w; c++) {
             unsigned x0 = xs[c];
             unsigned x1 = xs[c + 1u];
             unsigned x;
-            if (x1 <= x0) x1 = (x0 + 1u <= LV_SRC_W) ? (x0 + 1u) : x0;
+            if (x1 <= x0) x1 = (x0 + 1u <= src_w) ? (x0 + 1u) : x0;
             for (x = x0; x < x1; x++) {
                 unsigned lum = row[x * 2u + 1u];
                 lv_acc_lum_row(c, lum, enlarged);
@@ -453,25 +534,27 @@ static void lv_render_luma(const volatile uint8_t *buf, unsigned src_h, int enla
     }
 }
 
-static void lv_render_parade(const volatile uint8_t *buf, unsigned src_h, int enlarged)
+static void lv_render_parade(const volatile uint8_t *buf, unsigned src_w,
+                             unsigned src_stride, unsigned src_h, int enlarged)
 {
     uint16_t xs[213];
     unsigned w = g_cur_w, h = g_cur_h;
     unsigned pw_panel = enlarged ? 212u : 84u;
     unsigned x_g0 = 1u + pw_panel + 1u;
     unsigned x_b0 = x_g0 + pw_panel + 1u;
-    unsigned rstep = enlarged ? 2u : 3u;
-    unsigned gain  = enlarged ? 3u : 2u;
+    int is_full    = (src_w >= LV_FULL_W);
+    unsigned rstep = is_full ? (enlarged ? 4u : 6u) : (enlarged ? 2u : 3u);
+    unsigned gain  = is_full ? (enlarged ? 2u : 1u) : (enlarged ? 3u : 2u);
     int t_sc       = enlarged ? 2  : 1;
     unsigned i, y, r, c;
 
-    lv_build_x_edges(xs, pw_panel);
+    lv_build_x_edges(xs, src_w, pw_panel);
     lv_clear_cnt(w, h);
     for (y = 2u; y < src_h; y += rstep) {
-        const volatile uint8_t *row = buf + (unsigned long)y * LV_SRC_STRIDE;
+        const volatile uint8_t *row = buf + (unsigned long)y * src_stride;
         for (i = 0u; i < pw_panel; i++) {
             unsigned x0 = xs[i], x1 = xs[i + 1u], x;
-            if (x1 <= x0) x1 = (x0 + 1u <= LV_SRC_W) ? (x0 + 1u) : x0;
+            if (x1 <= x0) x1 = (x0 + 1u <= src_w) ? (x0 + 1u) : x0;
             for (x = x0; x < x1; x++) {
                 unsigned xe = x & ~1u;
                 unsigned lum = row[x * 2u + 1u];
@@ -534,7 +617,8 @@ static void lv_vec_box(int cx, int cy, int half_x, int rad_box, uint16_t px)
     }
 }
 
-static void lv_render_wave_vec(const volatile uint8_t *buf, unsigned src_h, int enlarged)
+static void lv_render_wave_vec(const volatile uint8_t *buf, unsigned src_w,
+                               unsigned src_stride, unsigned src_h, int enlarged)
 {
     static const struct { int dx; int dy; uint16_t col; } targets[6] = {
         { -12, -43, A7R3_RGBA4444(14,  3,  3, 0xF) },
@@ -551,19 +635,20 @@ static void lv_render_wave_vec(const volatile uint8_t *buf, unsigned src_h, int 
     int vcx = (int)half + ((int)half >> 1);
     int vcy = (int)(h >> 1);
     int vscale = enlarged ? 290 : 116;
-    unsigned rstep = enlarged ? 2u : 3u;
-    unsigned gain  = enlarged ? 3u : 2u;
+    int is_full    = (src_w >= LV_FULL_W);
+    unsigned rstep = is_full ? (enlarged ? 4u : 6u) : (enlarged ? 2u : 3u);
+    unsigned gain  = is_full ? (enlarged ? 2u : 1u) : (enlarged ? 3u : 2u);
     int t_sc       = enlarged ? 2  : 1;
     unsigned i, y, r, c;
     int k;
 
-    lv_build_x_edges(xs, wf_cols);
+    lv_build_x_edges(xs, src_w, wf_cols);
     lv_clear_cnt(w, h);
     for (y = 2u; y < src_h; y += rstep) {
-        const volatile uint8_t *row = buf + (unsigned long)y * LV_SRC_STRIDE;
+        const volatile uint8_t *row = buf + (unsigned long)y * src_stride;
         for (i = 0u; i < wf_cols; i++) {
             unsigned x0 = xs[i], x1 = xs[i + 1u], x;
-            if (x1 <= x0) x1 = (x0 + 1u <= LV_SRC_W) ? (x0 + 1u) : x0;
+            if (x1 <= x0) x1 = (x0 + 1u <= src_w) ? (x0 + 1u) : x0;
             for (x = x0; x < x1; x++) {
                 unsigned xe = x & ~1u;
                 unsigned lum = row[x * 2u + 1u];
@@ -664,27 +749,30 @@ static void lv_render_wave_vec(const volatile uint8_t *buf, unsigned src_h, int 
     lv_draw_border(LV_GRID_PX);
 }
 
-static void lv_render_false_color(const volatile uint8_t *buf, unsigned src_h, int enlarged)
+static void lv_render_false_color(const volatile uint8_t *buf, unsigned src_w,
+                                  unsigned src_stride, unsigned src_h, int enlarged)
 {
     unsigned w = g_cur_w, h = g_cur_h;
     unsigned r, c, step_ire, acc, i;
+    unsigned disp_h = (src_w >= LV_FULL_W) ? (src_h >> 1) : src_h;
 
     if (enlarged) {
         uint16_t sx_tbl[313];
-        unsigned oy = (src_h < LV_FC_BG_H) ? ((LV_FC_BG_H - src_h) >> 1) : 0u;
-        unsigned step_x = lv_udiv(LV_SRC_W << 16, 313u);
+        unsigned step_x = lv_udiv(src_w << 16, 313u);
+        unsigned oy = 0u;
 
         acc = 0u;
         for (c = 0u; c < 313u; c++) {
             unsigned sx = acc >> 16;
-            if (sx >= LV_SRC_W) sx = LV_SRC_W - 1u;
+            if (sx >= src_w) sx = src_w - 1u;
             sx_tbl[c] = (uint16_t)sx;
             acc += step_x;
         }
         for (r = 0u; r < h; r++) {
             uint16_t *dst = g_img + r * w;
-            if (r >= oy && r < oy + src_h) {
-                const volatile uint8_t *row = buf + (unsigned long)(r - oy) * LV_SRC_STRIDE;
+            if (r >= oy && r < oy + disp_h) {
+                unsigned sy = (src_w >= LV_FULL_W) ? ((r - oy) << 1) : (r - oy);
+                const volatile uint8_t *row = buf + (unsigned long)sy * src_stride;
                 for (c = 0u; c < 313u; c++)
                     dst[c] = false_color_lut_a(row[(unsigned)sx_tbl[c] * 2u + 1u], 0x9u);
             } else {
@@ -712,7 +800,7 @@ static void lv_render_false_color(const volatile uint8_t *buf, unsigned src_h, i
     {
         uint16_t sx_tbl[242];
         uint16_t sy_tbl[126];
-        unsigned tw = lv_udiv(126u * LV_SRC_W, src_h);
+        unsigned tw = lv_udiv(126u * src_w, src_h);
         unsigned tx0, step_x, step_y, tx, ty;
 
         if (tw < 32u) tw = 32u;
@@ -722,11 +810,11 @@ static void lv_render_false_color(const volatile uint8_t *buf, unsigned src_h, i
             for (c = 0u; c < w; c++)
                 g_img[r * w + c] = LV_BG_PX;
 
-        step_x = lv_udiv(LV_SRC_W << 16, tw);
+        step_x = lv_udiv(src_w << 16, tw);
         acc = 0u;
         for (tx = 0u; tx < tw; tx++) {
             unsigned sx = acc >> 16;
-            if (sx >= LV_SRC_W) sx = LV_SRC_W - 1u;
+            if (sx >= src_w) sx = src_w - 1u;
             sx_tbl[tx] = (uint16_t)sx;
             acc += step_x;
         }
@@ -739,7 +827,7 @@ static void lv_render_false_color(const volatile uint8_t *buf, unsigned src_h, i
             acc += step_y;
         }
         for (ty = 0u; ty < 126u; ty++) {
-            const volatile uint8_t *row = buf + (unsigned long)sy_tbl[ty] * LV_SRC_STRIDE;
+            const volatile uint8_t *row = buf + (unsigned long)sy_tbl[ty] * src_stride;
             uint16_t *dst = g_img + (1u + ty) * w + tx0;
             for (tx = 0u; tx < tw; tx++)
                 dst[tx] = false_color_lut(row[(unsigned)sx_tbl[tx] * 2u + 1u]);
@@ -762,9 +850,12 @@ static void lv_render_false_color(const volatile uint8_t *buf, unsigned src_h, i
     }
 }
 
-static void lv_render(const volatile uint8_t *buf, unsigned fixed_src_h, int mode, int enlarged)
+static void lv_render(unsigned slot, const volatile uint8_t *buf, unsigned src_w,
+                      unsigned src_stride, unsigned max_h, unsigned fixed_src_h,
+                      int mode, int enlarged)
 {
-    unsigned src_h = fixed_src_h ? fixed_src_h : lv_detect_active_h(buf);
+    unsigned src_h = fixed_src_h ? fixed_src_h
+                                 : lv_detect_active_h(slot, buf, src_w, src_stride, max_h);
 
     if (!enlarged) {
         g_cur_w = LV_SM_W;
@@ -779,16 +870,16 @@ static void lv_render(const volatile uint8_t *buf, unsigned fixed_src_h, int mod
 
     switch (mode) {
     case A7R3_LV_WAVE_PARADE:
-        lv_render_parade(buf, src_h, enlarged);
+        lv_render_parade(buf, src_w, src_stride, src_h, enlarged);
         break;
     case A7R3_LV_WAVE_VEC:
-        lv_render_wave_vec(buf, src_h, enlarged);
+        lv_render_wave_vec(buf, src_w, src_stride, src_h, enlarged);
         break;
     case A7R3_LV_WAVE_FALSE:
-        lv_render_false_color(buf, src_h, enlarged);
+        lv_render_false_color(buf, src_w, src_stride, src_h, enlarged);
         break;
     default:
-        lv_render_luma(buf, src_h, enlarged);
+        lv_render_luma(buf, src_w, src_stride, src_h, enlarged);
         break;
     }
 }
@@ -802,11 +893,13 @@ static void lv_reset_touch(void)
     a7r3_dsb();
 }
 
+static int g_shown_x = LV_X_BAR;
+
 static int lv_wave_in_hit(int x, int y)
 {
     if (g_enlarged)
         return 1;
-    return x >= LV_X - 4 && x < LV_X + (int)LV_SM_W + 4 &&
+    return x >= g_shown_x - 4 && x < g_shown_x + (int)LV_SM_W + 4 &&
            y >= LV_Y - 4 && y < LV_Y + (int)LV_SM_H + 4;
 }
 
@@ -946,7 +1039,7 @@ static unsigned lv_pick_fresh_slot(int *changed_out)
 
     if (!g_sigs_init) {
         for (i = 0u; i < LV_SLOT_COUNT; i++)
-            g_slot_sig[i] = lv_slot_signature(lv_slot_half(i));
+            g_slot_sig[i] = lv_slot_signature(lv_slot_full(i));
         g_sigs_init = 1;
         if (g_slot >= LV_SLOT_COUNT)
             g_slot = 0u;
@@ -958,7 +1051,7 @@ static unsigned lv_pick_fresh_slot(int *changed_out)
     if (idx >= LV_SLOT_COUNT)
         idx = 0u;
     for (i = 0u; i < LV_SLOT_COUNT; i++) {
-        unsigned sig = lv_slot_signature(lv_slot_half(idx));
+        unsigned sig = lv_slot_signature(lv_slot_full(idx));
         if (sig != g_slot_sig[idx]) {
             if (!found) {
                 chosen = idx;
@@ -983,7 +1076,7 @@ int a7r3_lv_wave_install(void)
 
     if (g_lv)
         return 0;
-    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY | A7R3_O_SYNC, 0);
+    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY, 0);
     if (fd < 0) {
         a7r3_log_str("SDK_LVWAVE=NO_DEVMEM\n");
         return -1;
@@ -1002,6 +1095,10 @@ int a7r3_lv_wave_install(void)
         return -2;
     }
     g_sigs_init = 0;
+    g_full_band_init_mask = 0u;
+    g_full_active_h = 426u;
+    g_full_169_streak = 0u;
+    g_full_32_streak = 0u;
     g_mv_sigs_init = 0;
     g_use_mv = 0;
     g_lv_last_chg_ms = 0u;
@@ -1019,7 +1116,16 @@ void a7r3_lv_wave_tick(void)
     if (!g_lv)
         return;
 
+    /* The circular quick menu is a fb_panel overlay that would be covered by the
+     * waveform overlay (painted later in the present hook). Hide the waveform
+     * while the radial menu is open; it redraws automatically afterwards. */
+    if (a7r3_radial_menu_is_open()) {
+        lv_hide();
+        return;
+    }
+
     if (g_mode == 0 || !a7r3_pb_focus_is_liveview() ||
+        (!g_use_mv && a7r3_dual_hud_get_lcd_mode() == 6) ||
         a7r3_menu_touch_menu_open() || a7r3_menu_touch_fn_open() ||
         a7r3_menu_touch_wb_open() || a7r3_lut_view_is_open() ||
         a7r3_display_cal_is_view_open()) {
@@ -1070,19 +1176,25 @@ void a7r3_lv_wave_tick(void)
     if (g_use_mv && g_mv) {
         const volatile uint8_t *mv_buf = g_mv + (g_mv_slot ? MV_SLOT_STRIDE : 0UL);
         mv_unpack_to_linear(mv_buf);
-        lv_render(g_mv_lin, MV_OUT_H, cur_mode, cur_enl);
+        lv_render(slot, g_mv_lin, LV_SRC_W, LV_SRC_STRIDE, LV_SRC_MAX_H, MV_OUT_H, cur_mode, cur_enl);
     } else {
-        lv_render(lv_slot_half(slot), 0u, cur_mode, cur_enl);
+        lv_render(slot, lv_slot_full(slot), LV_FULL_W, LV_FULL_STRIDE, LV_FULL_MAX_H, 0u, cur_mode, cur_enl);
     }
 
     {
         int is_fc_big = (cur_enl && cur_mode == A7R3_LV_WAVE_FALSE);
-        int ox = cur_enl ? 0 : LV_X;
+        int ox = cur_enl ? 0 : ((g_use_mv || a7r3_disp_has_left_bar()) ? LV_X_BAR : LV_X_FLUSH);
         int oy = is_fc_big ? 0 : (cur_enl ? LV_BIG_Y : LV_Y);
         int sc = is_fc_big ? 2 : 1;
         int was_shown = g_shown;
+        if (was_shown && ox != g_shown_x) {
+            a7r3_fb_overlay_hide();
+            a7r3_fb_overlay_pump();
+            was_shown = 0;
+        }
         if (a7r3_fb_overlay_set_fast(ox, oy, (int)g_cur_w, (int)g_cur_h, sc, g_img) == 0) {
             g_shown = 1;
+            g_shown_x = ox;
             g_last_ms = now;
             if (!was_shown || force_redraw ||
                 (unsigned)(now - a7r3_fb_last_ioctl_ms()) >= 120u)

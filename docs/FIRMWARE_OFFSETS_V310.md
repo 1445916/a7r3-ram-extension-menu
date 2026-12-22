@@ -440,5 +440,26 @@ A7R3 的自动白平衡与色彩控制（Color Control, `CC`）全部位于 `av-
 
 - **菜单与持久化**：LUT 子菜单第 1 页第 4 项「影调模式/PP叠加」（`PROC_ID_EXT_LUT_MODE = 0x7f43`，`A7R3_LUT_MODE_CLASSIC / RELATIVE / PP_OVERLAY / PP_LOG`，当前 `PROC_ID_EXT_MAX = 0x7f4b`），配置键 `"lut.mode"`；`ZPLOOK01` 条目 `flags[10:8]` 编码 `target`（`0=STD`, `1=SLOG2`, `2=SLOG3`, `3=HLG`），离线拟合与内置 Log 包生成见 `tools/cube_to_zplook.py`（产物 `prebuilt/a7r3-log-rec709.zplook`）。
 
+---
+
+## 16. VDF 同步渲染、音量条避让与双显 V2（`a7r3_fb` / `a7r3_audio_pos` / `a7r3_disp_state` / `a7r3_dual_hud`）
+
+- **`0x202E0200` 像素格式（真机校色确认）**：`640×480` **`RGBA4444`**（`r=[15:12], g=[11:8], b=[7:4], a=[3:0]`，8×8 Morton Z-order，底行优先）。`A7R3_O_SYNC = 04010000`（八进制）。
+- **`libObj.so`**：
+  - `C_DataflowInfra_StdData_OSD::SetEntry_OsdImageSizeInfo` GOT：`0x0121a504`（VDF 扫出 `PA0` 前 1:1 触发；视频模式下 >150 ms 未触发则回退 `ioctl 0xc0048211`）。
+  - `ux::wgtsys::Widget::setLocalPos`：`0x005c8fe5`（Thumb）；`getLocalPos`：`0x005c8ff3`（Thumb）。
+- **`viewUnified2.so`**：
+  - `ACT_AudioLevelMeter` RW vtable slot[80]：`0x008b2a90`（`a7r3_audio_pos.c`，目标 `(300.0f, 68.0f)` → `x=304..538, y=92..135`，仅 UI 线程读写）。
+  - `WITH_INFO` (`0x26`) 路由槽：`0x00860434`（实地址 `0x0017a5e1`）；`HIST` (`0x2a`) 路由槽：`0x00860174`（实地址 `0x001796e9`）；`LEVEL` (`0x29`) 路由槽：`0x008602d4`（实地址 `0x0017a0b1`）。
+  - `UserGetLayoutMode` 返回点：`switchLcdDisp` 选型 `0x001b1f24`、保留原值 `0x001b1f06`、Gate 1 直方图 `0x001ae78c`、Gate 2 水平仪 `0x001ae7d8`。
+  - `LkmLayoutModeMngrIF::GetLayoutMode(int dev)`（**单参数 `static` 函数**，`dev` 在 `r0`）：GOT `0x008ccfd0`，实地址 `0x003e48e9`。
+  - `LayoutableWidgetBase::setDispState(self, bool)`：GOT `0x008cc5fc`；在模型属性 `0x171 == 4/5` 时隐藏电池图标与 `%` 的返回点：`0x004bf7b6`、`0x004bf7d8`、`0x004bfa24`（仅 `g_dual_has_v2 && g_dual_enabled && g_real_mode == 4` 时跳过 `state == 0`）。
+- **`master_camera.uxc` & `viewStlrec.uxc` 布局**：
+  - `ACT_Histogram` `pos.x`：`master_camera.uxc + 0x7cd5`（2B u16：`500 → 430`）。
+  - 克隆主控控件 ID：`0xd1153927`（直方图）、`0xd1163927`（水平仪），统一挂到 `0x984516c0` 根节点。
+  - `viewStlrec.uxc` SHA-256 指纹：`0x26` `372bb19f...945bb`（`2367` B）、`0x29` `62e66099...9d1d7`（`2318` B）、`0x2a` `6dce97a5...0ef5b`（`2452` B）。
+  - `DISP` 布局资源 ID：Photo `0x02008026..0x0200802a`；Movie `0x0203a01d / 0x0203a01f / 0x0203a027 / 0x0203a029`。
+
+
 
 

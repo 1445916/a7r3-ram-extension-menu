@@ -35,7 +35,7 @@
 #define A7R3_O_CREAT           0100
 #define A7R3_O_TRUNC           01000
 #define A7R3_O_APPEND          02000
-#define A7R3_O_SYNC            0101000  /* O_DSYNC|__O_SYNC on ARM Linux 3.0 */
+#define A7R3_O_SYNC            04010000 /* __O_SYNC|O_DSYNC on ARM Linux 3.0 (0x101000) */
 #define A7R3_O_RDWR_SYNC       (A7R3_O_RDWR | A7R3_O_SYNC)
 
 #define A7R3_PROT_READ         1

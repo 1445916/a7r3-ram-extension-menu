@@ -21,6 +21,7 @@ SDK_DIR = TOOLS_DIR.parent
 SRC_DIR = SDK_DIR / "src"
 DEFAULT_OUT = SRC_DIR / "a7r3_dual_hud_payload.local.h"
 DEFAULT_BIN_OUT = SDK_DIR / "build" / "dual_hud_payload.bin"
+DEFAULT_BIN_V2_OUT = SDK_DIR / "build" / "dual_hud_v2_payload.bin"
 
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
@@ -29,21 +30,29 @@ from env_config import load_local_env  # noqa: E402
 load_local_env(SDK_DIR)
 
 UXC_MAGIC = b"uxc\x07"
+SLOT_WITH_INFO_OUTER = 0x26  # 0x02008026 (DISP Mode 1 with full info)
 SLOT_LEVEL_OUTER = 0x29      # 0x02008029 (DISP Mode 4 level)
 SLOT_HIST_OUTER = 0x2A       # 0x0200802a (DISP Mode 5 histogram)
 WID_HIST_SRC_MASTER = 0xD1073927
 WID_NEW_MASTER = 0xD1153927
+WID_NEW_LVL_MASTER = 0xD1163927
 EXPECTED_PATCHED_LEN = 2380
+EXPECTED_REC29_LEN = 2491
+EXPECTED_REC2A_LEN = 2514
 DUAL_HUD_BIN_MAGIC = 0x44554844  # "DHUD" little-endian
 DUAL_HUD_BIN_TOTAL_LEN = 12 + EXPECTED_PATCHED_LEN
+DUAL_HUD_V2_MAGIC = 0x32444844   # "DHU2" little-endian
+DUAL_HUD_V2_TOTAL_LEN = 16 + EXPECTED_REC29_LEN + EXPECTED_REC2A_LEN
 CAMERA_UXC_PATH = "/usr/share/app/viewStlrec.uxc"
 CAMERA_BIN_PATH = "/tmp_bt/dual_hud_payload.bin"
+CAMERA_BIN_V2_PATH = "/tmp_bt/dual_hud_v2_payload.bin"
 
-# SHA-256 fingerprints of the two UXC records this patch actually reads from,
+# SHA-256 fingerprints of the UXC records this patch actually reads from,
 # taken from a known-good, unpatched Sony ILCE-7RM3 v3.10 viewStlrec.uxc.
 # A length match alone does not prove the input is genuine v3.10 firmware data;
 # these pin the exact bytes the patch depends on. No bypass is provided:
 # a mismatch must fail closed.
+EXPECTED_REC_WI_SHA256 = "372bb19fbf53b484ce844126b494ddda091533b2b3c7c2c72b2cba6beb2945bb"
 EXPECTED_REC_LVL_SHA256 = "62e66099a0ccc88a98837248678735aa7e8eac0133cf8967f25e7a910a39d1d7"
 EXPECTED_REC_HIST_SHA256 = "6dce97a52802f5680f1a3f00e649a5b27ce70805938296f6aa80d41835c0ef5b"
 
@@ -274,12 +283,107 @@ def validate_runtime_bin(bin_path: Path) -> bytes:
     return data
 
 
+def _append_widgets(base_rec: bytes, extra_widgets: list[bytes]) -> bytes:
+    hdr, tbl, widgets, tail = _parse_record_ptr(base_rec)
+    widgets = list(widgets) + list(extra_widgets)
+    new_cnt = len(widgets)
+    pos = 1 + new_cnt * 2
+    new_offs: list[int] = []
+    body = bytearray()
+    for w in widgets:
+        new_offs.append(pos)
+        body.extend(w)
+        pos += len(w)
+    new_w_end = tbl + pos
+    new_r_len = new_w_end + len(tail)
+    struct.pack_into("<III", hdr, 0x1C, new_w_end, new_r_len, new_r_len)
+    return (
+        bytes(hdr)
+        + bytes([new_cnt])
+        + struct.pack(f"<{new_cnt}H", *new_offs)
+        + bytes(body)
+        + tail
+    )
+
+
+def patch_viewstlrec_v2(uxc_bytes: bytes) -> tuple[bytes, bytes]:
+    """Build (rec29_wi_hist_lvl, rec2a_hist_lvl) RecordPtr payloads from viewStlrec.uxc."""
+    rec_wi = _extract_uxc_record(uxc_bytes, SLOT_WITH_INFO_OUTER)
+    rec_lvl = _extract_uxc_record(uxc_bytes, SLOT_LEVEL_OUTER)
+    rec_hist = _extract_uxc_record(uxc_bytes, SLOT_HIST_OUTER)
+
+    wi_digest = hashlib.sha256(rec_wi).hexdigest()
+    lvl_digest = hashlib.sha256(rec_lvl).hexdigest()
+    hist_digest = hashlib.sha256(rec_hist).hexdigest()
+    if (
+        wi_digest != EXPECTED_REC_WI_SHA256
+        or lvl_digest != EXPECTED_REC_LVL_SHA256
+        or hist_digest != EXPECTED_REC_HIST_SHA256
+    ):
+        raise ValueError(
+            "viewStlrec.uxc v2 fingerprint mismatch: "
+            f"wi={wi_digest} lvl={lvl_digest} hist={hist_digest}"
+        )
+
+    _, _, lvl_widgets, _ = _parse_record_ptr(rec_lvl)
+    _, _, hist_widgets, _ = _parse_record_ptr(rec_hist)
+    lvl_src = [w for w in lvl_widgets if len(w) == 60 and struct.unpack_from("<I", w, 4)[0] == WID_HIST_SRC_MASTER]
+    hist_src = [w for w in hist_widgets if len(w) == 60 and struct.unpack_from("<I", w, 4)[0] == WID_HIST_SRC_MASTER]
+    if len(lvl_src) != 1 or len(hist_src) != 1:
+        raise ValueError(f"Expected unique master widgets: lvl={len(lvl_src)} hist={len(hist_src)}")
+
+    cloned_hist = bytearray(hist_src[0])
+    struct.pack_into("<I", cloned_hist, 4, WID_NEW_MASTER)
+    cloned_lvl = bytearray(lvl_src[0])
+    struct.pack_into("<I", cloned_lvl, 4, WID_NEW_LVL_MASTER)
+
+    rec29 = _append_widgets(rec_wi, [bytes(cloned_hist), bytes(cloned_lvl)])
+    rec2a = _append_widgets(rec_hist, [bytes(cloned_lvl)])
+    if len(rec29) != EXPECTED_REC29_LEN or len(rec2a) != EXPECTED_REC2A_LEN:
+        raise ValueError(
+            f"Unexpected v2 payload sizes: rec29={len(rec29)} rec2a={len(rec2a)}"
+        )
+    return rec29, rec2a
+
+
+def pack_runtime_payload_v2_bin(rec29: bytes, rec2a: bytes) -> bytes:
+    body = rec29 + rec2a
+    return struct.pack("<IIII", DUAL_HUD_V2_MAGIC, len(rec29), len(rec2a), fnv1a32(body)) + body
+
+
+def validate_runtime_v2_bin(bin_path: Path) -> bytes:
+    data = bin_path.read_bytes()
+    if len(data) != DUAL_HUD_V2_TOTAL_LEN:
+        raise ValueError(f"{bin_path} 长度无效: {len(data)} != {DUAL_HUD_V2_TOTAL_LEN}")
+    magic, l29, l2a, csum = struct.unpack("<IIII", data[:16])
+    body = data[16:]
+    if (
+        magic != DUAL_HUD_V2_MAGIC
+        or l29 != EXPECTED_REC29_LEN
+        or l2a != EXPECTED_REC2A_LEN
+        or fnv1a32(body) != csum
+    ):
+        raise ValueError(f"{bin_path} v2 魔数或校验和失败")
+    return data
+
+
 def generate_runtime_bin(
     uxc_bytes: bytes,
     out_path: Path = DEFAULT_BIN_OUT,
 ) -> Path:
     payload = patch_viewstlrec(uxc_bytes)
     blob = pack_runtime_payload_bin(payload)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(blob)
+    return out_path
+
+
+def generate_runtime_v2_bin(
+    uxc_bytes: bytes,
+    out_path: Path = DEFAULT_BIN_V2_OUT,
+) -> Path:
+    rec29, rec2a = patch_viewstlrec_v2(uxc_bytes)
+    blob = pack_runtime_payload_v2_bin(rec29, rec2a)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(blob)
     return out_path
@@ -345,6 +449,9 @@ def main() -> int:
         else:
             out_path = args.out or DEFAULT_BIN_OUT
             out = generate_runtime_bin(uxc_bytes, out_path=out_path)
+            if args.out is None:
+                out_v2 = generate_runtime_v2_bin(uxc_bytes, out_path=DEFAULT_BIN_V2_OUT)
+                print(f"[+] Generated {out_v2} ({out_v2.stat().st_size} bytes) from {source_desc}")
         print(f"[+] Generated {out} ({out.stat().st_size} bytes) from {source_desc}")
         return 0
     except Exception as exc:

@@ -14,7 +14,10 @@
 #define A7R3_PA_FLIP_B     0x23B16000UL /* 640x480 RGBA4444, linear row-major, top-down */
 
 /* libObj.so writable .got slot for ioctl (GPU present wait/submit cmds 0xc0048211/2) */
-#define A7R3_LIBOBJ_IOCTL_GOT 0x0121cad0UL
+#define A7R3_LIBOBJ_IOCTL_GOT     0x0121cad0UL
+/* libObj.so writable .got.plt slot for C_DataflowInfra_StdData_OSD::SetEntry_OsdImageSizeInfo
+ * (fires strictly 1:1 right before VDF scans out PA0 = flipA/flipB). */
+#define A7R3_LIBOBJ_SET_ENTRY_GOT 0x0121a504UL
 
 /* Convert logical top-down (x, y) into 8x8 Morton tiled bottom-up pixel index
  * used by A7R3's GPU render target (0x202E0200). */

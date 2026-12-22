@@ -137,3 +137,36 @@
 - **现象**：整合前的探针路线录出的 H.265 60M `hvc1` MP4 在电脑播放正常，机内相册提示「无法显示」；播放 proxy 曾黑屏卡死。
 - **已排除/已知**：录制、对焦、写卡、文件封装均正常；回放期 `dec_start` 参数里没有宽高，分辨率来自码流本身。
 - **待查方向**：怀疑 VPS/SPS/PPS 未从 `hvcC` 正确取到并送给解码器。尚未抓到 RTOS 侧报错，未定位。菜单说明字符串已如实标注「机内回放暂不支持，请在电脑播放」。
+
+---
+
+## 7. VDF 同步、音量条位移与双显 V2 实机踩坑篇
+
+### 7.1 `ioctl` 竞态闪烁 vs `SetEntry_OsdImageSizeInfo` 1:1 同步
+- **现象**：仅靠 `ioctl (0xc0048211/2)` 在实时取景下绘制波形图/伪色时，会出现随机像素块消失或被原厂 UI 遮盖。
+- **解决**：挂钩 `libObj.so` `C_DataflowInfra_StdData_OSD::SetEntry_OsdImageSizeInfo`（`0x0121a504`）在 VDF 扫出 `PA0` 前 1:1 合成，仅在视频模式该接口 >150 ms 未活跃时回退 `ioctl 0xc0048211`。
+
+### 7.2 抓屏 `0x202E0200` 偏紫/偏粉
+- **根因**：离线解码脚本误把 `alpha` 放在 `[15:12]`（与实际 `RGBA4444` 相反）。
+- **解决**：按 `r=[15:12], g=[11:8], b=[7:4], a=[3:0]`（8×8 Morton Z-order，底行优先）解码即可还原真实色彩。
+
+### 7.3 直接改写 `master_camera.uxc` 槽表会导致切 `DISP` 重启
+- **现象**：`probe_mc_merge*.so` 试图扩写 `master_camera.uxc` 尾部槽表合并 `0x26`/`0x29`/`0x2a`，切 `DISP` 即重启。
+- **解决**：废弃槽表改写，沿用 `a7r3_dual_hud.c` 已验证的 `.bss` 内联 `RecordPtr`（`tag=0`）+ `~RecordPtr` 还原方案；同时在 `switchLcdDisp`（`0x001b1f24`）将 `mode 4` 映射为 `1`，让原厂原生创建 `LayoutST_NORMAL_WITH_INFO_LR` C++ 对象以匹配 `0x26` 控件 ID。
+
+### 7.4 `LkmLayoutModeMngrIF::GetLayoutMode` 是单参数 `static` 函数
+- **现象**：早期钩子写成 `(void *self, int dev)` 导致 `dev` 读到寄存器 `r1` 脏值，图标时有时无且不得不维护 `isWidgetAvailable` 白名单。
+- **解决**：改为 `int hook(int dev)` 后，`M` 与卡信息 `->1 JPEG ...` 稳定显示，且 `FORCED_ID` 归零，完全移除硬编码图标白名单。
+
+### 7.5 `0x29` 上电池图标约 2.7 秒后自动消失
+- **现象**：切到 `0x29` 时电池与百分比在 `t=1s` 正常显示，但在 `t=2.40s~2.99s` 永久消失（原厂 `0x26` 正常常亮）。
+- **根因**：`viewUnified2.so` 在 `0x004bf7b6`、`0x004bf7d8`、`0x004bfa24` 处直接读取模型属性 `0x171`，见到 `4/5` 就调用 `LayoutableWidgetBase::setDispState(0)` 隐藏电池图标与 `%`。
+- **解决**：通过 `skip_mask` 单测锁定 `mask=2`（上述 3 处），仅在 `g_dual_has_v2 && g_dual_enabled && g_real_mode == 4` 时跳过 `state == 0`。
+
+### 7.6 `libObj.so` `getResID` GOT (`0x0121a5c0`) 双模块冲突
+- **根因**：`a7r3_disp_state.c` 与 `a7r3_dual_hud.c` 此前同时挂钩 `0x0121a5c0`，后安装的覆盖先安装的并导致退出时泄漏。
+- **解决**：由 `a7r3_dual_hud.c` 独占 `0x0121a5c0` 并转发 `a7r3_disp_state_on_res(res)`；`a7r3_disp_state.c` 专注维护 `g_left_bar` 与 `master_camera.uxc + 0x7cd5`（`500 → 430`）COW 补丁。
+
+### 7.7 `ACT_AudioLevelMeter` 跨线程调 `setLocalPos` 崩溃/失效
+- **解决**：`a7r3_audio_pos.c` 在 `viewUnified2.so + 0x008b2a90`（UI 线程）追踪最多 8 个实例的原坐标并同步位移/还原，绝不跨线程调用 `Widget::setLocalPos`。
+

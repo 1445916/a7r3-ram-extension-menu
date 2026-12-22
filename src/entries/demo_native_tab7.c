@@ -5,6 +5,8 @@
 #include "a7r3_pb_focus.h"
 #include "a7r3_pb_wave.h"
 #include "a7r3_lv_wave.h"
+#include "a7r3_audio_pos.h"
+#include "a7r3_disp_state.h"
 #include "a7r3_ai_bridge.h"
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_menu_touch.h"
@@ -18,6 +20,8 @@
 #include "a7r3_staple_track.h"
 #include "a7r3_wifi5g.h"
 #include "a7r3_focus_bracket.h"
+#include "a7r3_focus_bracket_view.h"
+#include "a7r3_radial_menu.h"
 #include "a7r3_video_mod.h"
 #include "a7r3_display_cal.h"
 #include "a7r3_long_exp.h"
@@ -64,6 +68,8 @@ static void *native_tab7_worker(void *arg)
     a7r3_pb_focus_install();
     a7r3_pb_wave_install();         /* 需要 fb ioctl 钩子与 pb_focus 回放状态；默认关闭，由菜单开启 */
     a7r3_lv_wave_install();
+    a7r3_audio_pos_install();
+    a7r3_disp_state_install();
     a7r3_ai_bridge_install();
     /* SFX first: it resolves the fsys/SD read symbols the histogram payload falls back to. */
     a7r3_shutter_sfx_install();
@@ -85,8 +91,10 @@ static void *native_tab7_worker(void *arg)
     a7r3_perf_fix_install();
     a7r3_rear_lcd60_install();
     a7r3_lut_view_install();
+    a7r3_focus_bracket_view_install();
     a7r3_long_exp_install();
     a7r3_ev_dial_install();
+    a7r3_radial_menu_install();
 
     if (a7r3_native_tab7_install() != 0) {
         a7r3_log_str("SDK_TAB7_INSTALL_ERR\n");
@@ -123,9 +131,11 @@ static void *native_tab7_worker(void *arg)
                 a7r3_lut_select(0);
 
                 a7r3_native_tab7_remove();
+                a7r3_radial_menu_remove();
                 a7r3_ev_dial_remove();
                 a7r3_long_exp_remove();
                 a7r3_lut_view_remove();
+                a7r3_focus_bracket_view_remove();
                 a7r3_rear_lcd60_set_enabled(0, 0);
                 a7r3_rear_lcd60_remove();
                 a7r3_perf_fix_set_enabled(0);
@@ -147,6 +157,9 @@ static void *native_tab7_worker(void *arg)
                 a7r3_menu_touch_remove();
                 a7r3_shutter_sfx_uninstall();
                 a7r3_ai_bridge_remove();
+                a7r3_disp_state_remove();
+                a7r3_audio_pos_set_moved(0);
+                a7r3_audio_pos_remove();
                 a7r3_lv_wave_remove();
                 a7r3_pb_wave_remove();
                 a7r3_pb_focus_remove();
@@ -178,9 +191,13 @@ static void *native_tab7_worker(void *arg)
             a7r3_pb_wave_tick();
         }
         a7r3_lv_wave_tick();
+        a7r3_disp_state_tick();
+        a7r3_audio_pos_set_moved(a7r3_lv_wave_get_mode() != A7R3_LV_WAVE_OFF);
+        a7r3_radial_menu_tick();
         a7r3_frame_mask_tick();
         a7r3_lut_view_tick();
         a7r3_display_cal_view_tick();
+        a7r3_focus_bracket_view_tick();
         a7r3_long_exp_tick();
         a7r3_ev_dial_tick();
 

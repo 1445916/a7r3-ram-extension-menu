@@ -366,7 +366,7 @@ int a7r3_ai_bridge_install(void)
     if (g_started)
         return 0;
 
-    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY | A7R3_O_SYNC, 0);
+    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY, 0);
     if (fd < 0)
         return -1;
     m = a7r3_mmap2(NULL, LV_MAP_LEN, A7R3_PROT_READ, A7R3_MAP_SHARED, fd, LV_MAP_PHYS >> 12);

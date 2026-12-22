@@ -4,6 +4,9 @@
 #include "a7r3_input.h"
 #include "a7r3_shutter_sfx.h"
 #include "a7r3_menu_touch.h"
+#include "a7r3_focus_bracket_view.h"
+#include "a7r3_native_tab7.h"
+#include "a7r3_long_exp.h"
 #include <stdint.h>
 
 /* Verified A7R3 v3.10 viewUnified2.so Thumb-2 offsets (bit 0 = 1) */
@@ -66,7 +69,7 @@ typedef unsigned long (*mpr_write_still_fn)(
     void *mpr_if, void *params, void *still_info, unsigned long count);
 
 static const unsigned g_shots_table[A7R3_FB_SHOTS_COUNT] = {
-    3u, 5u, 10u, 15u, 20u, 30u, 50u, 99u
+    5u, 7u, 9u, 11u, 13u, 15u, 17u, 19u, 21u
 };
 
 static const int g_wph_spd_table[A7R3_FB_STEP_COUNT] = {
@@ -93,9 +96,17 @@ static volatile unsigned g_fb_wake_seq;
 /* Configurable parameters */
 static volatile int g_cfg_shots_idx = 2;   /* 10 shots */
 static volatile int g_cfg_step_idx = 1;    /* 2 steps/shot */
-static volatile int g_cfg_dir = 0;         /* 0 = Near->Far, 1 = Far->Near */
+static volatile int g_cfg_dir = 0;         /* 0 = Near->Far, 1 = Far->Near, 2 = Around current focus */
 static volatile int g_cfg_auto_return = 1; /* ON */
 static volatile int g_cfg_group_photos = 1;/* ON: merge into native burst group */
+static volatile int g_cfg_hud_sticky = 1;  /* ON: persistent compact N/M counter (fb.hud) */
+static volatile int g_fb_done_count;       /* shots finished in the current sequence */
+static volatile int g_fb_total_count;      /* target shots of the current/last sequence */
+
+static int fb_hud_active(void)
+{
+    return g_cfg_hud_sticky && a7r3_focus_bracket_view_is_ready();
+}
 
 /* Resolved viewUnified2.so entry points */
 static fb_wph_focus_fn g_wph_focus_drive;
@@ -106,10 +117,57 @@ static fb_get_int_fn   g_cap_status;
 static fb_step_fn      g_start_cap_umrem;
 static fb_set_int_fn   g_stop_cap;
 
+/* Native camera setting "Auto Review" (自动检视): proc_id 0x44, value 3 = Off.
+ * Temporarily force it off for the bracket sequence, then restore the original value. */
+#define A7R3_NATIVE_PROC_AUTO_REVIEW 0x44
+#define A7R3_AUTO_REVIEW_OFF         3
+
+static int g_auto_review_saved = -1;
+static int g_auto_review_changed;
+
+static void fb_disable_auto_review(void)
+{
+    int cur = -1;
+
+    if (g_auto_review_saved >= 0)
+        return;
+    if (!a7r3_native_tab7_get_native_value(A7R3_NATIVE_PROC_AUTO_REVIEW, &cur)) {
+        a7r3_log_str("SDK_FB_REVIEW_GET_FAIL\n");
+        return;
+    }
+    g_auto_review_saved = cur;
+    if (cur != A7R3_AUTO_REVIEW_OFF &&
+        a7r3_native_tab7_set_native_value(A7R3_NATIVE_PROC_AUTO_REVIEW,
+                                          A7R3_AUTO_REVIEW_OFF))
+        g_auto_review_changed = 1;
+    a7r3_log_hex("SDK_FB_REVIEW_OFF=",
+                 ((unsigned long)(cur & 0xffff) << 16) |
+                 (unsigned long)(g_auto_review_changed ? 1u : 0u));
+    a7r3_dsb();
+}
+
+static void fb_restore_auto_review(void)
+{
+    if (g_auto_review_saved >= 0 && g_auto_review_changed) {
+        int rc = a7r3_native_tab7_set_native_value(A7R3_NATIVE_PROC_AUTO_REVIEW,
+                                                   g_auto_review_saved);
+        a7r3_log_hex("SDK_FB_REVIEW_RESTORE=",
+                     ((unsigned long)(g_auto_review_saved & 0xffff) << 8) |
+                     (unsigned long)(rc ? 1u : 0u));
+    }
+    g_auto_review_saved = -1;
+    g_auto_review_changed = 0;
+    a7r3_dsb();
+}
+
 static volatile int g_fb_phys_s1_down;
 static volatile int g_fb_phys_s2_down;
 static volatile int g_fb_synth_shutter;
 static volatile int g_fb_waiting_shutter;
+/* Around-focus mode: consume one physical S2 full-press as the start trigger
+ * (no photo is taken at the centre); the sequence then moves to its start point. */
+static volatile int g_fb_center_arm;
+static volatile int g_fb_center_trigger;
 
 /* MPR photo grouping GOT hooks */
 static volatile unsigned long *g_prereg_got;
@@ -494,6 +552,25 @@ static int fb_key_intercept_cb(unsigned code, unsigned status)
         }
         return 1;
     }
+    if (g_fb_center_arm) {
+        a7r3_log_hex("SDK_FB_ARMKEY=",
+                     ((unsigned long)(code & 0xffffffu) << 8) |
+                     (unsigned long)(status & 0xffu));
+        /* S2_ON is blocked at RTOS (no S2 key event reaches us), so the
+         * physical shutter half-press S1 is used as the start trigger.
+         * It is passed through so the lens can autofocus first. */
+        if (code == A7R3_KEY_S1 && status != 0u) {
+            g_fb_center_arm = 0;
+            g_fb_center_trigger = 1;
+            a7r3_dsb();
+            /* fall through to the generic S1-down tracking below */
+        } else if (code == A7R3_KEY_S2 && status == 1u) {
+            g_fb_center_arm = 0;
+            g_fb_center_trigger = 1;
+            a7r3_dsb();
+            return 1;
+        }
+    }
     if ((code == A7R3_KEY_S1 || code == A7R3_KEY_S2) && !g_fb_synth_shutter) {
         if (code == A7R3_KEY_S1)
             g_fb_phys_s1_down = (status != 0u) ? 1 : 0;
@@ -712,6 +789,73 @@ static int trigger_and_wait_shot(unsigned shot_idx, int *io_method, int *out_las
     return -2;
 }
 
+static int wait_user_center_trigger(unsigned *out_first_shots)
+{
+    g_fb_center_trigger = 0;
+    g_fb_center_arm = 1;
+    a7r3_dsb();
+    a7r3_fb_toast_show("PRESS SHUTTER TO START\nFOCUS NOW [MENU CANCEL]", 60000u);
+
+    for (;;) {
+        if (g_fb_cancel || g_fb_stop) {
+            g_fb_center_arm = 0;
+            a7r3_dsb();
+            a7r3_fb_toast_hide();
+            return -1;
+        }
+        if (g_fb_center_trigger)
+            break;
+        a7r3_nanosleep_ms(20u);
+    }
+
+    g_fb_center_arm = 0;
+    g_fb_center_trigger = 0;
+    a7r3_dsb();
+    a7r3_fb_toast_hide();
+    if (out_first_shots)
+        *out_first_shots = 0u;
+    a7r3_log_hex("SDK_FB_CENTER_TRIG=", 1UL);
+
+    /* The trigger is the S1 half-press: give the lens time to finish its AF
+     * drive so the centre focus distance is stable before locking MF. */
+    {
+        unsigned t0 = a7r3_now_ms();
+        unsigned stable = 0u;
+        int dprev = g_get_focus_dist();
+        while ((unsigned)(a7r3_now_ms() - t0) < 1500u) {
+            int dnow;
+            if (g_fb_cancel || g_fb_stop)
+                return -1;
+            a7r3_nanosleep_ms(30u);
+            dnow = g_get_focus_dist();
+            if (dnow > 0 && dnow == dprev)
+                stable += 30u;
+            else
+                stable = 0u;
+            dprev = dnow;
+            if (stable >= 180u)
+                break;
+        }
+        a7r3_log_hex("SDK_FB_FOCUS_SETTLE=", (unsigned long)stable);
+    }
+
+    /* Keep S2_ON blocked until the shutter is fully released. Otherwise the
+     * user's follow-through full-press after the S1 trigger would take a photo. */
+    {
+        unsigned tr = a7r3_now_ms();
+        while (g_fb_phys_s1_down &&
+               (unsigned)(a7r3_now_ms() - tr) < 8000u) {
+            if (g_fb_cancel || g_fb_stop)
+                return -1;
+            a7r3_nanosleep_ms(20u);
+        }
+        a7r3_nanosleep_ms(80u);
+        a7r3_log_hex("SDK_FB_SHUTTER_REL=",
+                     (unsigned long)((a7r3_now_ms() - tr) & 0xffffu));
+    }
+    return 0;
+}
+
 static int wait_user_first_shot(unsigned *out_first_shots)
 {
     unsigned seq0 = a7r3_shutter_sfx_get_shot_seq();
@@ -824,11 +968,16 @@ static void run_focus_bracket_sequence(void)
     int drive_spd = g_wph_spd_table[clamp_idx(g_cfg_step_idx, A7R3_FB_STEP_COUNT)];
     unsigned drive_pulses = g_wph_pulse_table[clamp_idx(g_cfg_step_idx, A7R3_FB_STEP_COUNT)];
     unsigned drive_gap_ms = g_wph_gap_table[clamp_idx(g_cfg_step_idx, A7R3_FB_STEP_COUNT)];
-    int dir = g_cfg_dir ? 1 : 0; /* 0 = Near->Far, 1 = Far->Near */
+    int is_around = (g_cfg_dir == A7R3_FB_DIR_AROUND);
+    int dir = (g_cfg_dir == A7R3_FB_DIR_FAR_NEAR) ? 1 : 0; /* sweep direction; around uses near->far */
     int fwd_dir = (dir == 0) ? 1 : 0; /* WPH: 0 = Near, 1 = Far */
     int rev_dir = (dir == 0) ? 0 : 1;
     int auto_ret = g_cfg_auto_return ? 1 : 0;
     int want_group = (g_cfg_group_photos && (g_grp_hooked || g_ws_hooked)) ? 1 : 0;
+    int center_net_pulses = 0; /* signed displacement from the centre point, in drive pulses */
+
+    if (is_around && (total_shots & 1u) == 0u)
+        total_shots--; /* around mode needs an odd count (centre + equal sides) */
 
     int orig_mode = 0;
     int mode_after_mf = 0;
@@ -856,6 +1005,8 @@ static void run_focus_bracket_sequence(void)
     g_fb_synth_shutter = 0;
     g_fb_waiting_shutter = 0;
     g_fb_running = 1;
+    g_fb_done_count = 0;
+    g_fb_total_count = (int)total_shots;
     a7r3_dsb();
 
     /* Exit menu directly to Live View BEFORE registering MENU intercept callback:
@@ -884,6 +1035,10 @@ static void run_focus_bracket_sequence(void)
     if (sleep_stop_ms(250u))
         goto cleanup;
 
+    /* Turn off the camera's Auto Review setting for this sequence
+     * (restored to the saved value at cleanup). */
+    fb_disable_auto_review();
+
     g_fb_cancel = 0;
     a7r3_dsb();
     a7r3_input_set_key_intercept_cb(fb_key_intercept_cb);
@@ -902,9 +1057,24 @@ static void run_focus_bracket_sequence(void)
         grouping_armed = 1;
     }
 
-    if (wait_user_first_shot(&first_shots) != 0)
-        goto cleanup;
-    shots_done = first_shots;
+    if (is_around) {
+        /* Suppress the RTOS S2_ON handler while waiting for the trigger, so the
+         * physical full-press cannot take a photo at the centre point. */
+        a7r3_long_exp_set_s2_on_block(1);
+        a7r3_nanosleep_ms(60u);
+        if (wait_user_center_trigger(&first_shots) != 0) {
+            a7r3_long_exp_set_s2_on_block(0);
+            goto cleanup;
+        }
+        a7r3_long_exp_set_s2_on_block(0);
+        shots_done = 0u;
+    } else {
+        if (wait_user_first_shot(&first_shots) != 0)
+            goto cleanup;
+        shots_done = first_shots;
+    }
+    g_fb_done_count = (int)shots_done;
+    a7r3_dsb();
 
     if (wait_camera_idle(3000u) != 0)
         goto cleanup;
@@ -948,6 +1118,48 @@ static void run_focus_bracket_sequence(void)
         }
     }
 
+    /* Around-focus mode: move from the current (centre) focus point to the
+     * nearest bracket position first; the first shot is taken there. */
+    if (is_around) {
+        unsigned need = (total_shots / 2u) * drive_pulses;
+        unsigned p;
+        int cur_dist = last_dist;
+
+        a7r3_log_hex("SDK_FB_CENTER_PRE=",
+                     ((unsigned long)(total_shots & 0xffu) << 16) |
+                     ((unsigned long)(need & 0xffu) << 8) |
+                     (unsigned long)(drive_pulses & 0xffu));
+        for (p = 0u; p < need; p++) {
+            if (g_fb_cancel || g_fb_stop)
+                break;
+            if (step_focus_pulse_settled(drive_spd, 0, &cur_dist) != 0)
+                break;
+            center_net_pulses--;
+            steps_moved++;
+            if (cur_dist > 0 && cur_dist != last_dist) {
+                dist_ever_changed = 1;
+                same_dist_streak = 0;
+            } else if (dist_ever_changed && cur_dist == last_dist) {
+                same_dist_streak++;
+                if (same_dist_streak >= 2) {
+                    /* Near-side limit: keep the plan, just shoot from the reached position. */
+                    a7r3_log_hex("SDK_FB_NEAR_LIMIT=", (unsigned long)cur_dist);
+                    break;
+                }
+            }
+            if (cur_dist > 0)
+                last_dist = cur_dist;
+        }
+        if (g_fb_cancel || g_fb_stop)
+            goto cleanup;
+        if (sleep_cancellable_ms(100u))
+            goto cleanup;
+        cur_dist = g_get_focus_dist();
+        if (cur_dist > 0 && cur_dist < 0x1000000)
+            last_dist = cur_dist;
+        a7r3_log_hex("SDK_FB_CENTER_START=", (unsigned long)last_dist);
+    }
+
     for (shot = shots_done; shot < total_shots; shot++) {
         int trc;
         unsigned p;
@@ -955,7 +1167,7 @@ static void run_focus_bracket_sequence(void)
         if (g_fb_cancel || g_fb_stop)
             break;
 
-        {
+        if (!is_around || shot > 0u) {
             int cur_dist = last_dist;
             for (p = 0u; p < drive_pulses; p++) {
                 if (g_fb_cancel || g_fb_stop)
@@ -963,6 +1175,8 @@ static void run_focus_bracket_sequence(void)
                 steps_moved++;
                 if (step_focus_pulse_settled(drive_spd, fwd_dir, &cur_dist) != 0)
                     break;
+                if (is_around)
+                    center_net_pulses++;
             }
             if (g_fb_cancel || g_fb_stop)
                 break;
@@ -990,7 +1204,8 @@ static void run_focus_bracket_sequence(void)
         }
 
         fmt_shot_toast(msg, (unsigned)sizeof(msg), shot + 1u, total_shots);
-        a7r3_fb_toast_show(msg, 1200u);
+        if (!fb_hud_active())
+            a7r3_fb_toast_show(msg, 1200u);
 
         trc = trigger_and_wait_shot(shot, &trig_method, &last_st);
         if (trc != 0) {
@@ -999,12 +1214,16 @@ static void run_focus_bracket_sequence(void)
             break;
         }
         shots_done++;
+        g_fb_done_count = (int)shots_done;
+        a7r3_dsb();
         a7r3_log_hex("SDK_FB_POST_DIST=", (unsigned long)g_get_focus_dist());
     }
 
 cleanup:
     g_fb_waiting_shutter = 0;
     g_fb_synth_shutter = 0;
+    g_fb_done_count = (int)shots_done;
+    a7r3_long_exp_set_s2_on_block(0);
     a7r3_dsb();
     if (grouping_armed) {
         if (shots_done > 0u && !g_fb_stop) {
@@ -1045,22 +1264,39 @@ cleanup:
         }
     }
 
-    if (auto_ret && steps_moved > 0u && !g_fb_stop) {
+    if (auto_ret && !g_fb_stop) {
         unsigned s;
-        a7r3_fb_toast_show("FB RETURN...", 2000u);
-        for (s = 0u; s < steps_moved && !g_fb_stop; s++) {
-            g_wph_focus_drive(drive_spd, rev_dir);
-            a7r3_nanosleep_ms(drive_gap_ms);
+        if (is_around) {
+            if (center_net_pulses != 0) {
+                unsigned cnt = (center_net_pulses > 0) ? (unsigned)center_net_pulses
+                                                       : (unsigned)(-center_net_pulses);
+                int back_dir = (center_net_pulses > 0) ? rev_dir : fwd_dir;
+                if (!fb_hud_active())
+                    a7r3_fb_toast_show("FB RETURN...", 2000u);
+                for (s = 0u; s < cnt && !g_fb_stop; s++) {
+                    g_wph_focus_drive(drive_spd, back_dir);
+                    a7r3_nanosleep_ms(drive_gap_ms);
+                }
+                a7r3_log_hex("SDK_FB_CENTER_RETURN=", (unsigned long)cnt);
+            }
+        } else if (steps_moved > 0u) {
+            if (!fb_hud_active())
+                a7r3_fb_toast_show("FB RETURN...", 2000u);
+            for (s = 0u; s < steps_moved && !g_fb_stop; s++) {
+                g_wph_focus_drive(drive_spd, rev_dir);
+                a7r3_nanosleep_ms(drive_gap_ms);
+            }
         }
     }
 
     if (switched_mf && !g_fb_stop)
         g_set_focus_mode(orig_mode);
 
-    a7r3_nanosleep_ms(120u);
+    (void)sleep_cancellable_ms(120u);
     a7r3_input_set_key_intercept_cb(NULL);
     g_fb_running = 0;
     a7r3_dsb();
+    fb_restore_auto_review();
 
     a7r3_log_hex("SDK_FB_FINISH=",
                  ((unsigned long)(shots_done & 0xffu) << 24) |
@@ -1069,7 +1305,7 @@ cleanup:
                                  (hit_limit ? 2u : 0u) |
                                  (g_fb_cancel ? 1u : 0u)));
 
-    if (!g_fb_stop) {
+    if (!g_fb_stop && !fb_hud_active()) {
         if (shutter_err) {
             fmt_diag_toast(msg, (unsigned)sizeof(msg), "FB ERR S2", 1,
                            shots_done, total_shots, trig_method, last_st,
@@ -1191,6 +1427,7 @@ void a7r3_focus_bracket_reset(void)
     g_cfg_dir = 0;
     g_cfg_auto_return = 1;
     g_cfg_group_photos = 1;
+    g_cfg_hud_sticky = 1;
     a7r3_dsb();
 }
 
@@ -1275,4 +1512,37 @@ void a7r3_focus_bracket_set_group_photos(int on)
 {
     g_cfg_group_photos = on ? 1 : 0;
     a7r3_dsb();
+}
+
+int a7r3_focus_bracket_get_shots_count(void)
+{
+    return (int)g_shots_table[clamp_idx(g_cfg_shots_idx, A7R3_FB_SHOTS_COUNT)];
+}
+
+int a7r3_focus_bracket_get_shots_count_at(int idx)
+{
+    return (int)g_shots_table[clamp_idx(idx, A7R3_FB_SHOTS_COUNT)];
+}
+
+int a7r3_focus_bracket_get_hud_sticky(void)
+{
+    return g_cfg_hud_sticky;
+}
+
+void a7r3_focus_bracket_set_hud_sticky(int on)
+{
+    g_cfg_hud_sticky = on ? 1 : 0;
+    a7r3_dsb();
+}
+
+int a7r3_focus_bracket_get_done_count(void)
+{
+    return g_fb_done_count;
+}
+
+int a7r3_focus_bracket_get_total_count(void)
+{
+    if (g_fb_total_count > 0)
+        return g_fb_total_count;
+    return a7r3_focus_bracket_get_shots_count();
 }

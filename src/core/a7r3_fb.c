@@ -10,6 +10,7 @@
 #define BAND_STEP    79u
 
 typedef int (*ioctl_fn)(int fd, unsigned long req, unsigned long arg);
+typedef int (*set_entry_fn)(void *self, void *info);
 
 static int g_mem_fd = -1;
 static void *g_ren_map;
@@ -29,6 +30,9 @@ static volatile int g_guard_active;
 
 static volatile unsigned long *g_ioctl_got;
 static ioctl_fn g_orig_ioctl;
+static volatile unsigned long *g_vdf_got;
+static set_entry_fn g_orig_set_entry;
+static volatile unsigned g_vdf_last_ms;
 static volatile unsigned g_ioh_calls;
 static volatile unsigned g_ioh_repairs;
 
@@ -909,8 +913,63 @@ static void toast_paint_stage(void)
     }
 }
 
-/* Called from the present ioctl hook only. */
-static void toast_tick(void)
+static void pb_box_pre_flip(volatile uint16_t *surf)
+{
+    unsigned i, n;
+    int st;
+
+    if (!surf || !g_fb_ok || !g_pb_box_active || g_pb_updating)
+        return;
+    st = pb_box_sample_state();
+    if (pb_suppress_hold(st))
+        return;
+    if (st != 1 && st != 2 && st != 3)
+        return;
+    n = g_pb_px_cnt;
+    for (i = 0u; i < n; i++) {
+        unsigned x, y, off;
+        uint16_t drawn, cur;
+        if ((i & 63u) == 0u && (!g_pb_box_active || g_pb_stamp_abort || g_pb_updating))
+            return;
+        x = g_pb_px[i].x;
+        y = g_pb_px[i].y;
+        if (ov_covers_px(x, y))
+            continue;
+        off = y * A7R3_FB_W + x;
+        drawn = g_pb_px[i].drawn;
+        cur = surf[off];
+        if ((st == 2 || st == 3) && cur != drawn)
+            g_pb_px[i].orig = cur;
+        surf[off] = drawn;
+    }
+    a7r3_dsb();
+}
+
+static void fb_write_linear_rect(volatile uint16_t *surf,
+                                 unsigned rx, unsigned ry, unsigned rw, unsigned rh,
+                                 const uint16_t *src, unsigned stride)
+{
+    unsigned x, y;
+    int aligned2 = (((rx | rw) & 1u) == 0u);
+
+    if (!surf)
+        return;
+    for (y = 0u; y < rh; y++) {
+        const uint16_t *srow = src + y * stride;
+        unsigned base = (ry + y) * A7R3_FB_W + rx;
+        if (aligned2) {
+            volatile uint32_t *d32 = (volatile uint32_t *)(surf + base);
+            for (x = 0u; x < rw; x += 2u)
+                d32[x >> 1] = (uint32_t)srow[x] | ((uint32_t)srow[x + 1u] << 16);
+        } else {
+            for (x = 0u; x < rw; x++)
+                surf[base + x] = srow[x];
+        }
+    }
+    a7r3_dsb();
+}
+
+static void toast_tick_target(volatile uint16_t *pre_flip_surf)
 {
     unsigned now, y, x;
 
@@ -944,14 +1003,25 @@ static void toast_tick(void)
         return;
     }
     if (!g_toast_painted) {
+        volatile uint16_t *src_bg = pre_flip_surf ? pre_flip_surf : g_flip_va;
         for (y = 0u; y < TOAST_H; y++)
             for (x = 0u; x < TOAST_W; x++)
                 g_toast_under[y * TOAST_W + x] =
-                    g_flip_va[(TOAST_Y + y) * A7R3_FB_W + TOAST_X + x];
+                    src_bg[(TOAST_Y + y) * A7R3_FB_W + TOAST_X + x];
         toast_paint_stage();
         g_toast_painted = 1;
     }
-    toast_write_box(g_toast_stage + TOAST_X, A7R3_FB_W);
+    if (pre_flip_surf)
+        fb_write_linear_rect(pre_flip_surf, TOAST_X, TOAST_Y, TOAST_W, TOAST_H,
+                             g_toast_stage + TOAST_X, A7R3_FB_W);
+    else
+        toast_write_box(g_toast_stage + TOAST_X, A7R3_FB_W);
+}
+
+/* Called from the present ioctl hook only. */
+static void toast_tick(void)
+{
+    toast_tick_target(NULL);
 }
 
 /* ---- persistent opaque panel overlay (1/4-screen sidebar) ---- */
@@ -1114,7 +1184,7 @@ static void panel_restore(void)
     g_panel_on = 0;
 }
 
-static void panel_tick_locked(int force_repaint)
+static void panel_tick_locked_target(int force_repaint, volatile uint16_t *pre_flip_surf)
 {
     unsigned seq1;
     int need_paint = force_repaint;
@@ -1169,21 +1239,42 @@ static void panel_tick_locked(int force_repaint)
 
     if (!g_panel_painted) {
         unsigned y, x;
+        volatile uint16_t *src_bg = pre_flip_surf ? pre_flip_surf : g_flip_va;
         for (y = 0u; y < g_panel_h; y++)
             for (x = 0u; x < g_panel_w; x++)
                 g_panel_under[y * g_panel_w + x] =
-                    g_flip_va[(g_panel_y + y) * A7R3_FB_W + g_panel_x + x];
+                    src_bg[(g_panel_y + y) * A7R3_FB_W + g_panel_x + x];
         g_panel_painted = 1;
         need_paint = 1;
     }
     if (!need_paint)
         return;
+    if (pre_flip_surf) {
+        if (!g_panel_drop_req)
+            panel_write_linear(pre_flip_surf, g_panel_stage);
+        return;
+    }
     if (!g_panel_drop_req)
         panel_write_linear(g_flip_va, g_panel_stage);
     if (!g_panel_drop_req)
         panel_write_linear(g_flip_vb, g_panel_stage);
     if (!g_panel_drop_req)
         panel_write_morton(g_panel_stage);
+}
+
+static void panel_tick_locked(int force_repaint)
+{
+    panel_tick_locked_target(force_repaint, NULL);
+}
+
+static void panel_pre_flip(volatile uint16_t *surf)
+{
+    if (!g_fb_ok || !surf)
+        return;
+    if (__sync_lock_test_and_set(&g_panel_lock, 1))
+        return;
+    panel_tick_locked_target(1, surf);
+    __sync_lock_release(&g_panel_lock);
 }
 
 static void panel_tick_sync(int force_repaint)
@@ -1665,11 +1756,180 @@ void a7r3_fb_overlay_pump(void)
         ov_tick(0);
 }
 
+static void ov_slot_write_linear(volatile uint16_t *surf, const ov_slot_t *s)
+{
+    int dx, dy;
+    int sc = s->scale;
+    int dw = s->w * sc;
+    int dh = s->h * sc;
+
+    if (!surf)
+        return;
+    for (dy = 0; dy < dh; dy++) {
+        int y = (sc == 2) ? (dy >> 1) : dy;
+        unsigned sy = (unsigned)(s->y + dy);
+        for (dx = 0; dx < dw; dx++) {
+            int x = (sc == 2) ? (dx >> 1) : dx;
+            unsigned k = (unsigned)(y * s->w + x);
+            uint16_t px = s->pix[k];
+            uint16_t ob = s->old_valid ? s->old[k] : 0;
+            unsigned sx = (unsigned)(s->x + dx);
+            unsigned io = sy * A7R3_FB_W + sx;
+            uint16_t c = surf[io];
+            if (c == 0 || c == px || c == ob)
+                surf[io] = px;
+        }
+    }
+    a7r3_dsb();
+}
+
+static void ov_pre_flip_slot_locked(ov_slot_t *s, volatile uint16_t *surf)
+{
+    ov_slot_apply_req(s);
+    if (!s->on)
+        return;
+    if (s->fast)
+        ov_slot_write_fast_linear(surf, s);
+    else
+        ov_slot_write_linear(surf, s);
+    s->painted = 1;
+}
+
+static void ov_pre_flip(volatile uint16_t *surf)
+{
+    if (!surf || !ov_pending())
+        return;
+    if (__sync_lock_test_and_set(&g_ov_lock, 1))
+        return;
+    ov_pre_flip_slot_locked(&g_ov_slot, surf);
+    ov_pre_flip_slot_locked(&g_bg_slot, surf);
+    __sync_lock_release(&g_ov_lock);
+}
+
+static int vdf_set_entry_hook(void *self, void *info)
+{
+    if (g_fb_ok && info && a7r3_pm_readable(info, 0x30u)) {
+        const uint8_t *p = (const uint8_t *)info;
+        uint32_t num = *(const uint32_t *)(p + 0x14u);
+        uint32_t pa0 = *(const uint32_t *)(p + 0x18u);
+        uint16_t w   = *(const uint16_t *)(p + 0x1cu);
+        uint16_t h   = *(const uint16_t *)(p + 0x1eu);
+        uint32_t sel = *(const uint32_t *)(p + 0x28u);
+
+        if (num >= 1u && sel == 0u && w == A7R3_FB_W && h == A7R3_FB_H &&
+            (pa0 == A7R3_PA_FLIP_A || pa0 == A7R3_PA_FLIP_B)) {
+            volatile uint16_t *surf = (pa0 == A7R3_PA_FLIP_A) ? g_flip_va : g_flip_vb;
+            int guard = (g_guard_active && g_pack_ready);
+
+            g_vdf_last_ms = a7r3_now_ms();
+            g_ov_last_ioctl_ms = g_vdf_last_ms;
+            if (guard) {
+                g_ioh_repairs += repair_surface_bands(surf, g_pack_linear);
+            } else {
+                if (g_pb_box_active && !g_pb_updating && a7r3_pb_focus_allow_stamp()) {
+                    g_pb_in_ioctl = 1;
+                    a7r3_dsb();
+                    if (!g_guard_active && g_pb_box_active && !g_pb_updating &&
+                        a7r3_pb_focus_allow_stamp())
+                        pb_box_pre_flip(surf);
+                    g_pb_in_ioctl = 0;
+                    a7r3_dsb();
+                }
+                if (ov_pending())
+                    ov_pre_flip(surf);
+                if (panel_has_work())
+                    panel_pre_flip(surf);
+                if (toast_pending())
+                    toast_tick_target(surf);
+            }
+        }
+    }
+    return g_orig_set_entry(self, info);
+}
+
+static int ov_fast_linear_intact(const ov_slot_t *s)
+{
+    unsigned sw = (unsigned)s->w, sh = (unsigned)s->h;
+    unsigned sx0 = (unsigned)s->x, sy0 = (unsigned)s->y;
+    unsigned sc = (unsigned)s->scale;
+    unsigned cx = sw >> 1, cy = sh >> 1;
+    unsigned i0 = sy0 * A7R3_FB_W + sx0;
+    unsigned i1 = sy0 * A7R3_FB_W + sx0 + (sw - 1u) * sc;
+    unsigned i2 = (sy0 + (sh - 1u) * sc) * A7R3_FB_W + sx0;
+    unsigned i3 = (sy0 + cy * sc) * A7R3_FB_W + sx0 + cx * sc;
+    uint16_t p0 = s->pix[0], p1 = s->pix[sw - 1u];
+    uint16_t p2 = s->pix[(sh - 1u) * sw], p3 = s->pix[cy * sw + cx];
+
+    if (!g_flip_va || !g_flip_vb || sw == 0u || sh == 0u)
+        return 1;
+    if (g_flip_va[i0] != p0 || g_flip_vb[i0] != p0) return 0;
+    if (g_flip_va[i1] != p1 || g_flip_vb[i1] != p1) return 0;
+    if (g_flip_va[i2] != p2 || g_flip_vb[i2] != p2) return 0;
+    if (g_flip_va[i3] != p3 || g_flip_vb[i3] != p3) return 0;
+    return 1;
+}
+
+static void ov_fallback_post_blit(void)
+{
+    if (!ov_pending())
+        return;
+    if (__sync_lock_test_and_set(&g_ov_lock, 1))
+        return;
+    if (g_ov_slot.req == 2) {
+        ov_slot_apply_req(&g_ov_slot);
+    } else if (g_ov_slot.req == 1 || (g_ov_slot.on && g_ov_slot.fast && !ov_fast_linear_intact(&g_ov_slot))) {
+        if (g_ov_slot.req == 1)
+            ov_slot_apply_req(&g_ov_slot);
+        if (g_ov_slot.on && g_ov_slot.fast) {
+            ov_slot_write_fast_linear(g_flip_va, &g_ov_slot);
+            ov_slot_write_fast_linear(g_flip_vb, &g_ov_slot);
+            g_ov_slot.painted = 1;
+        }
+    } else if (g_ov_slot.on && !g_ov_slot.fast && (!g_ov_slot.painted || !ov_slot_intact(&g_ov_slot))) {
+        ov_slot_write_linear(g_flip_va, &g_ov_slot);
+        ov_slot_write_linear(g_flip_vb, &g_ov_slot);
+        g_ov_slot.painted = 1;
+    }
+    if (g_bg_slot.req == 2) {
+        ov_slot_apply_req(&g_bg_slot);
+    } else if (g_bg_slot.req == 1) {
+        ov_slot_apply_req(&g_bg_slot);
+        if (g_bg_slot.on) {
+            ov_slot_write_linear(g_flip_va, &g_bg_slot);
+            ov_slot_write_linear(g_flip_vb, &g_bg_slot);
+            g_bg_slot.painted = 1;
+        }
+    }
+    __sync_lock_release(&g_ov_lock);
+}
+
+static int panel_intact(void)
+{
+    unsigned cx, cy, off;
+    uint16_t p0, p1;
+
+    if (!g_panel_on || !g_panel_painted || g_panel_w == 0u || g_panel_h == 0u)
+        return 0;
+    if (!g_flip_va || !g_flip_vb)
+        return 1;
+    cx = g_panel_w >> 1;
+    cy = g_panel_h >> 1;
+    off = (g_panel_y + cy) * A7R3_FB_W + (g_panel_x + cx);
+    p0 = g_panel_stage[cy * g_panel_w + cx];
+    p1 = g_panel_stage[0];
+    if (g_flip_va[off] != p0 || g_flip_vb[off] != p0) return 0;
+    off = g_panel_y * A7R3_FB_W + g_panel_x;
+    if (g_flip_va[off] != p1 || g_flip_vb[off] != p1) return 0;
+    return 1;
+}
+
 static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
 {
     int rc;
     int guard = (g_guard_active && g_pack_ready);
     int pb_box = (!g_guard_active && g_pb_box_active);
+    unsigned now;
+    int vdf_hot;
 
     if (!g_fb_ok || (req & 0xff00u) != 0x8200u ||
         (!guard && !pb_box && !toast_pending() && !panel_has_work() && !ov_pending()))
@@ -1677,18 +1937,23 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
 
     g_ioh_calls++;
     sniff_gpu_ioctl(req, arg);
-    if (req == 0xc0048211UL && ov_pending())
+    now = a7r3_now_ms();
+    vdf_hot = (g_vdf_got != NULL && g_vdf_last_ms != 0u &&
+               (unsigned)(now - g_vdf_last_ms) < 150u);
+    if (!vdf_hot && req == 0xc0048211UL && ov_pending())
         ov_pre_ioctl(req);
     if (guard && req == 0xc0048211UL)
         g_ioh_repairs += repair_surface_bands(g_ren_va, g_pack_morton);
     rc = g_orig_ioctl(fd, req, arg);
-    if (req == 0xc0048211UL || req == 0xc0048212UL) {
-        if (panel_has_work())
-            panel_tick_sync(1);
+    if (vdf_hot)
+        return rc;
+    if (req == 0xc0048211UL) {
+        if (panel_has_work()) {
+            if (!panel_intact() || g_panel_req_seq != g_panel_applied_seq || !g_panel_req_on)
+                panel_tick_sync(1);
+        }
         if (toast_pending())
             toast_tick();
-    }
-    if (req == 0xc0048211UL || req == 0xc0048212UL) {
         if (guard && g_guard_active) {
             g_ioh_repairs += repair_surface_bands(g_flip_va, g_pack_linear);
             g_ioh_repairs += repair_surface_bands(g_flip_vb, g_pack_linear);
@@ -1705,8 +1970,8 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
             }
         }
         if (ov_pending()) {
-            g_ov_last_ioctl_ms = a7r3_now_ms();
-            ov_tick(1);
+            g_ov_last_ioctl_ms = now;
+            ov_fallback_post_blit();
         }
     }
     return rc;
@@ -1715,7 +1980,7 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
 int a7r3_fb_install_ioctl_hook(void)
 {
     unsigned long obj_base, libc_lo, orig;
-    volatile unsigned long *slot;
+    volatile unsigned long *slot, *vdf_slot;
 
     if (g_ioctl_got)
         return 0;
@@ -1736,6 +2001,20 @@ int a7r3_fb_install_ioctl_hook(void)
     g_ioctl_got = slot;
     a7r3_log_hex("SDK_IOCTL_HOOK=", (unsigned long)slot);
     a7r3_log_hex("SDK_IOCTL_ORIG=", orig);
+
+    vdf_slot = (volatile unsigned long *)(obj_base + A7R3_LIBOBJ_SET_ENTRY_GOT);
+    if (a7r3_pm_writable((const void *)vdf_slot, 4)) {
+        unsigned long vorig = *vdf_slot;
+        if (vorig && vorig != (unsigned long)(uintptr_t)&vdf_set_entry_hook) {
+            g_orig_set_entry = (set_entry_fn)vorig;
+            a7r3_dsb();
+            *vdf_slot = (unsigned long)(uintptr_t)&vdf_set_entry_hook;
+            a7r3_dsb();
+            g_vdf_got = vdf_slot;
+            a7r3_log_hex("SDK_VDF_HOOK=", (unsigned long)vdf_slot);
+            a7r3_log_hex("SDK_VDF_ORIG=", vorig);
+        }
+    }
     return 0;
 }
 
@@ -1743,6 +2022,12 @@ void a7r3_fb_remove_ioctl_hook(void)
 {
     g_guard_active = 0;
     a7r3_dsb();
+    if (g_vdf_got && g_orig_set_entry) {
+        *g_vdf_got = (unsigned long)(uintptr_t)g_orig_set_entry;
+        a7r3_dsb();
+        a7r3_log_hex("SDK_VDF_RESTORED=", (unsigned long)g_vdf_got);
+        g_vdf_got = NULL;
+    }
     if (!g_ioctl_got || !g_orig_ioctl)
         return;
     *g_ioctl_got = (unsigned long)(uintptr_t)g_orig_ioctl;

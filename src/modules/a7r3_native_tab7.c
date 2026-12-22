@@ -15,6 +15,8 @@
 #include "a7r3_pb_wave.h"
 #include "a7r3_lv_wave.h"
 #include "a7r3_focus_bracket.h"
+#include "a7r3_focus_bracket_view.h"
+#include "a7r3_radial_menu.h"
 #include "a7r3_video_mod.h"
 #include "a7r3_display_cal.h"
 #include "a7r3_long_exp.h"
@@ -101,6 +103,10 @@
 #define PROC_ID_EXT_FB_DIR           0x7f1f
 #define PROC_ID_EXT_FB_RETURN        0x7f21
 #define PROC_ID_EXT_FB_GROUP         0x7f22
+#define PROC_ID_EXT_FB_HUD           0x7f4c
+#define PROC_ID_EXT_FB_SHORTCUT      0x7f4d
+#define PROC_ID_EXT_FB_VIEW_OPEN     0x7f4e
+#define PROC_ID_EXT_RADIAL_SHORTCUT  0x7f4f
 #define PROC_ID_EXT_VID_SUBMENU      0x7f23
 #define PROC_ID_EXT_VID_ENABLE       0x7f24
 #define PROC_ID_EXT_VID_OS_MODE      0x7f25
@@ -142,7 +148,7 @@
 #define PROC_ID_EXT_REC_FRAME        0x7f49
 #define PROC_ID_EXT_VID_CHROMA       0x7f4a
 #define PROC_ID_EXT_LV_WAVE          0x7f4b
-#define PROC_ID_EXT_MAX              0x7f4b
+#define PROC_ID_EXT_MAX              0x7f4f
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -237,12 +243,17 @@
 #define STR_SYN_FB_DIR_G          0x7f010229u
 #define STR_SYN_FB_DIR_FAR        0x7f01022au
 #define STR_SYN_FB_DIR_NEAR       0x7f01022bu
+#define STR_SYN_FB_DIR_AROUND     0x7f0102beu
 #define STR_SYN_FB_RET_T          0x7f01022eu
 #define STR_SYN_FB_RET_G          0x7f01022fu
 #define STR_SYN_FB_SHOTS_BASE     0x7f010230u /* 8 items: 3..99 */
 #define STR_SYN_FB_STEP_BASE      0x7f010240u /* 10 items: 1..10 */
 #define STR_SYN_FB_GRP_T          0x7f01025au
 #define STR_SYN_FB_GRP_G          0x7f01025bu
+#define STR_SYN_FB_HUD_T          0x7f01025cu
+#define STR_SYN_FB_HUD_G          0x7f01025du
+#define STR_SYN_FB_KEY_T          0x7f01025eu
+#define STR_SYN_FB_KEY_G          0x7f01025fu
 #define STR_SYN_VID_SUB_T         0x7f010260u
 #define STR_SYN_VID_SUB_G         0x7f010261u
 #define STR_SYN_VID_EN_T          0x7f010262u
@@ -271,6 +282,8 @@
 #define STR_SYN_LUTVIEW_SIDE_G    0x7f0102b9u
 #define STR_SYN_LUTVIEW_S1_T      0x7f0102bau
 #define STR_SYN_LUTVIEW_S1_G      0x7f0102bbu
+#define STR_SYN_FB_OPEN_T         0x7f0102bcu
+#define STR_SYN_FB_OPEN_G         0x7f0102bdu
 #define STR_SYN_DCAL_OPT_BASE     0x7f0102c0u /* 6 items */
 #define STR_SYN_LUTVIEW_KEY_BASE  0x7f0102d0u /* 7 items */
 #define STR_SYN_LUTVIEW_SIDE_BASE 0x7f0102d8u /* 2 items */
@@ -348,6 +361,8 @@
 #define STR_SYN_LVWAVE_PARADE     0x7f0104d3u
 #define STR_SYN_LVWAVE_WAVEVEC    0x7f0104d4u
 #define STR_SYN_LVWAVE_FALSECOLOR 0x7f0104d5u
+#define STR_SYN_RADIAL_SHORTCUT_T 0x7f0104e0u
+#define STR_SYN_RADIAL_SHORTCUT_G 0x7f0104e1u
 
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
 struct cmn_setting_prop_rec {
@@ -415,6 +430,7 @@ static volatile unsigned long *g_mgr_vptr_slot;
 static unsigned long g_orig_mgr_vptr;
 static mgr_get_value_fn g_real_get_value;
 static mgr_set_value_fn g_real_set_value;
+static void *g_last_native_mgr;   /* last CmnViewProcessDataMgr* seen by hooks */
 static mgr_query_fn     g_real_is_grayout;
 static mgr_query_val_fn g_real_is_grayout_val;
 static mgr_query_fn     g_real_is_disable;
@@ -562,6 +578,7 @@ DECL_EXEC_ITEM  (g_p4_cfg_save, STR_SYN_CFG_SAVE_T, STR_SYN_CFG_SAVE_G, PROC_ID_
 DECL_TOGGLE_ITEM(g_p4_lexp,     STR_SYN_LEXP_T,     STR_SYN_LEXP_G,     PROC_ID_EXT_LONG_EXP)
 DECL_TOGGLE_ITEM(g_p4_pbwave,   STR_SYN_PBWAVE_T,   STR_SYN_PBWAVE_G,   PROC_ID_EXT_PB_WAVE)
 DECL_TOGGLE_ITEM(g_p4_lvwave,   STR_SYN_LVWAVE_T,   STR_SYN_LVWAVE_G,   PROC_ID_EXT_LV_WAVE)
+DECL_TOGGLE_ITEM(g_p4_radial_key, STR_SYN_RADIAL_SHORTCUT_T, STR_SYN_RADIAL_SHORTCUT_G, PROC_ID_EXT_RADIAL_SHORTCUT)
 DECL_TOGGLE_ITEM(g_p4_wifi5g,   STR_SYN_WIFI5G_T,   STR_SYN_WIFI5G_G,   PROC_ID_EXT_WIFI5G)
 DECL_TOGGLE_ITEM(g_p4_lut_hl,   STR_SYN_LUT_HL_T,   STR_SYN_LUT_HL_G,   PROC_ID_EXT_LUT_HIGHLIGHTS)
 DECL_TOGGLE_ITEM(g_p4_lut_sh,   STR_SYN_LUT_SH_T,   STR_SYN_LUT_SH_G,   PROC_ID_EXT_LUT_SHADOWS)
@@ -573,6 +590,9 @@ DECL_TOGGLE_ITEM(g_fb_step,     STR_SYN_FB_STEP_T,  STR_SYN_FB_STEP_G,  PROC_ID_
 DECL_TOGGLE_ITEM(g_fb_dir,      STR_SYN_FB_DIR_T,   STR_SYN_FB_DIR_G,   PROC_ID_EXT_FB_DIR)
 DECL_TOGGLE_ITEM(g_fb_grp,      STR_SYN_FB_GRP_T,   STR_SYN_FB_GRP_G,   PROC_ID_EXT_FB_GROUP)
 DECL_TOGGLE_ITEM(g_fb_ret,      STR_SYN_FB_RET_T,   STR_SYN_FB_RET_G,   PROC_ID_EXT_FB_RETURN)
+DECL_TOGGLE_ITEM(g_fb_hud,      STR_SYN_FB_HUD_T,   STR_SYN_FB_HUD_G,   PROC_ID_EXT_FB_HUD)
+DECL_TOGGLE_ITEM(g_fb_key,      STR_SYN_FB_KEY_T,   STR_SYN_FB_KEY_G,   PROC_ID_EXT_FB_SHORTCUT)
+DECL_EXEC_ITEM  (g_fb_open,     STR_SYN_FB_OPEN_T,  STR_SYN_FB_OPEN_G,  PROC_ID_EXT_FB_VIEW_OPEN)
 DECL_TOGGLE_ITEM(g_vid_en,      STR_SYN_VID_EN_T,   STR_SYN_VID_EN_G,   PROC_ID_EXT_VID_ENABLE)
 DECL_TOGGLE_ITEM(g_vid_os,      STR_SYN_VID_OS_T,   STR_SYN_VID_OS_G,   PROC_ID_EXT_VID_OS_MODE)
 DECL_TOGGLE_ITEM(g_vid_gop,     STR_SYN_VID_GOP_T,  STR_SYN_VID_GOP_G,  PROC_ID_EXT_VID_GOP_MODE)
@@ -631,6 +651,8 @@ DECL_OPT_REC(g_opt_on_fb_ret,   SONY_STR_ON,  STR_SYN_FB_RET_G,    SONY_ICON_ON,
 DECL_OPT_REC(g_opt_off_fb_ret,  SONY_STR_OFF, STR_SYN_FB_RET_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
 DECL_OPT_REC(g_opt_on_fb_grp,   SONY_STR_ON,  STR_SYN_FB_GRP_G,    SONY_ICON_ON,  SONY_STAT_ON,  0u)
 DECL_OPT_REC(g_opt_off_fb_grp,  SONY_STR_OFF, STR_SYN_FB_GRP_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
+DECL_OPT_REC(g_opt_on_fb_hud,   SONY_STR_ON,  STR_SYN_FB_HUD_G,    SONY_ICON_ON,  SONY_STAT_ON,  0u)
+DECL_OPT_REC(g_opt_off_fb_hud,  SONY_STR_OFF, STR_SYN_FB_HUD_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
 DECL_OPT_REC(g_opt_on_vid_en,   SONY_STR_ON,  STR_SYN_VID_EN_G,    SONY_ICON_ON,  SONY_STAT_ON,  0u)
 DECL_OPT_REC(g_opt_off_vid_en,  SONY_STR_OFF, STR_SYN_VID_EN_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
 DECL_OPT_REC(g_opt_on_perf,     SONY_STR_ON,  STR_SYN_PERF_G,       SONY_ICON_ON,  SONY_STAT_ON,  0u)
@@ -651,6 +673,7 @@ DECL_OPT_REC(g_opt_off_rec_frame, SONY_STR_OFF, STR_SYN_REC_FRAME_G, SONY_ICON_O
 /* Focus bracket direction options (0=Near->Far, 1=Far->Near) */
 DECL_OPT_REC(g_opt_fb_dir_far,  STR_SYN_FB_DIR_FAR,  STR_SYN_FB_DIR_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_fb_dir_near, STR_SYN_FB_DIR_NEAR, STR_SYN_FB_DIR_G, 0u, 0u, 1u)
+DECL_OPT_REC(g_opt_fb_dir_around, STR_SYN_FB_DIR_AROUND, STR_SYN_FB_DIR_G, 0u, 0u, 2u)
 
 /* Playback focus reticle style options (0=Off, 1=Small, 2=Large) */
 DECL_OPT_REC(g_opt_pb_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_PB_FOCUS_G, 0u, 0u, 0u)
@@ -763,8 +786,8 @@ static struct cmn_setting_props g_fb_step_opt_props[A7R3_FB_STEP_COUNT];
 static struct cmn_setting_node g_fb_step_opt_nodes[A7R3_FB_STEP_COUNT];
 static void *g_fb_step_ptrs[A7R3_FB_STEP_COUNT];
 
-static struct cmn_setting_node g_fb_dir_nodes[2];
-static void *g_fb_dir_ptrs[2] = { &g_fb_dir_nodes[0], &g_fb_dir_nodes[1] };
+static struct cmn_setting_node g_fb_dir_nodes[3];
+static void *g_fb_dir_ptrs[3] = { &g_fb_dir_nodes[0], &g_fb_dir_nodes[1], &g_fb_dir_nodes[2] };
 
 /* Video enhancement sub-menu dynamic option tables */
 static struct cmn_setting_prop_rec g_vid_os_opt_recs[A7R3_VID_OS_OPT_COUNT][8];
@@ -824,6 +847,18 @@ static struct cmn_setting_props g_lutview_side_props[A7R3_LUTVIEW_SIDE_COUNT];
 static struct cmn_setting_node g_lutview_side_nodes[A7R3_LUTVIEW_SIDE_COUNT];
 static void *g_lutview_side_ptrs[A7R3_LUTVIEW_SIDE_COUNT];
 
+/* Focus-bracket sidebar shortcut options (0=Off,1=Fn,2=MENU,3..6=C1..C4) */
+static struct cmn_setting_prop_rec g_fb_keyopt_recs[A7R3_FBVIEW_SHORTCUT_COUNT][8];
+static struct cmn_setting_props g_fb_keyopt_props[A7R3_FBVIEW_SHORTCUT_COUNT];
+static struct cmn_setting_node g_fb_keyopt_nodes[A7R3_FBVIEW_SHORTCUT_COUNT];
+static void *g_fb_keyopt_ptrs[A7R3_FBVIEW_SHORTCUT_COUNT];
+
+/* Circular quick-menu shortcut options (0=Off,1=Fn,2=MENU,3..6=C1..C4) */
+static struct cmn_setting_prop_rec g_radial_key_recs[A7R3_RADIAL_SHORTCUT_COUNT][8];
+static struct cmn_setting_props g_radial_key_props[A7R3_RADIAL_SHORTCUT_COUNT];
+static struct cmn_setting_node g_radial_key_nodes[A7R3_RADIAL_SHORTCUT_COUNT];
+static void *g_radial_key_ptrs[A7R3_RADIAL_SHORTCUT_COUNT];
+
 static struct cmn_setting_prop_rec g_lut_mode_recs[A7R3_LUT_MODE_COUNT][8];
 static struct cmn_setting_props g_lut_mode_props[A7R3_LUT_MODE_COUNT];
 static struct cmn_setting_node g_lut_mode_nodes[A7R3_LUT_MODE_COUNT];
@@ -844,7 +879,7 @@ static struct cmn_setting_props g_ev_hold_opt_props[A7R3_EV_HOLD_COUNT];
 static struct cmn_setting_node g_ev_hold_opt_nodes[A7R3_EV_HOLD_COUNT];
 static void *g_ev_hold_opt_ptrs[A7R3_EV_HOLD_COUNT];
 
-static struct cmn_setting_node g_opt_nodes_onoff[30];
+static struct cmn_setting_node g_opt_nodes_onoff[32];
 static void *g_ev_opt_ptrs[2]         = { &g_opt_nodes_onoff[0],  &g_opt_nodes_onoff[1] };
 static void *g_dh_opt_ptrs[2]         = { &g_opt_nodes_onoff[2],  &g_opt_nodes_onoff[3] };
 static void *g_tch_opt_ptrs[2]        = { &g_opt_nodes_onoff[4],  &g_opt_nodes_onoff[5] };
@@ -852,6 +887,7 @@ static void *g_bulb14_opt_ptrs[2]     = { &g_opt_nodes_onoff[6],  &g_opt_nodes_o
 static void *g_aspect43_opt_ptrs[2]   = { &g_opt_nodes_onoff[8],  &g_opt_nodes_onoff[9] };
 static void *g_fb_ret_opt_ptrs[2]     = { &g_opt_nodes_onoff[10], &g_opt_nodes_onoff[11] };
 static void *g_fb_grp_opt_ptrs[2]     = { &g_opt_nodes_onoff[12], &g_opt_nodes_onoff[13] };
+static void *g_fb_hud_opt_ptrs[2]     = { &g_opt_nodes_onoff[30], &g_opt_nodes_onoff[31] };
 static void *g_vid_en_opt_ptrs[2]     = { &g_opt_nodes_onoff[14], &g_opt_nodes_onoff[15] };
 static void *g_perf_opt_ptrs[2]       = { &g_opt_nodes_onoff[16], &g_opt_nodes_onoff[17] };
 static void *g_lutview_s1_opt_ptrs[2] = { &g_opt_nodes_onoff[18], &g_opt_nodes_onoff[19] };
@@ -925,9 +961,9 @@ static struct cmn_setting_props g_lexp_opt_props[A7R3_LEXP_PRESET_COUNT];
 static struct cmn_setting_node g_lexp_opt_nodes[A7R3_LEXP_PRESET_COUNT];
 static void *g_lexp_opt_ptrs[A7R3_LEXP_PRESET_COUNT];
 
-static struct cmn_setting_node g_p4_nodes[4];
-static void *g_p4_ptrs[4] = {
-    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2], &g_p4_nodes[3]
+static struct cmn_setting_node g_p4_nodes[5];
+static void *g_p4_ptrs[5] = {
+    &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2], &g_p4_nodes[3], &g_p4_nodes[4]
 };
 
 /* 相册显示增强二级菜单：相册焦点 + 波形图 */
@@ -988,8 +1024,12 @@ static void *g_sub_fb_p1_ptrs[6] = {
     &g_sub_fb_p1_nodes[0], &g_sub_fb_p1_nodes[1], &g_sub_fb_p1_nodes[2],
     &g_sub_fb_p1_nodes[3], &g_sub_fb_p1_nodes[4], &g_sub_fb_p1_nodes[5]
 };
-static struct cmn_setting_node g_sub_fb_pages[1];
-static void *g_sub_fb_page_ptrs[1] = { &g_sub_fb_pages[0] };
+static struct cmn_setting_node g_sub_fb_p2_nodes[3];
+static void *g_sub_fb_p2_ptrs[3] = {
+    &g_sub_fb_p2_nodes[0], &g_sub_fb_p2_nodes[1], &g_sub_fb_p2_nodes[2]
+};
+static struct cmn_setting_node g_sub_fb_pages[2];
+static void *g_sub_fb_page_ptrs[2] = { &g_sub_fb_pages[0], &g_sub_fb_pages[1] };
 
 static struct cmn_setting_node g_sub_dcal_p1_nodes[5];
 static void *g_sub_dcal_p1_ptrs[5] = {
@@ -1070,7 +1110,7 @@ static void init_seq_opt_table(unsigned node_vptr,
 static void build_native_tree_nodes(unsigned node_vptr)
 {
     unsigned i;
-    static const struct cmn_setting_props *const onoff_props[30] = {
+    static const struct cmn_setting_props *const onoff_props[32] = {
         &g_opt_on_ev_props,        &g_opt_off_ev_props,
         &g_opt_on_dh_props,        &g_opt_off_dh_props,
         &g_opt_on_tch_props,       &g_opt_off_tch_props,
@@ -1086,13 +1126,15 @@ static void build_native_tree_nodes(unsigned node_vptr)
         &g_opt_on_cfg_auto_props,  &g_opt_off_cfg_auto_props,
         &g_opt_on_rlcd60_props,    &g_opt_off_rlcd60_props,
         &g_opt_on_rec_frame_props, &g_opt_off_rec_frame_props,
+        &g_opt_on_fb_hud_props,    &g_opt_off_fb_hud_props,
     };
 
-    for (i = 0u; i < 30u; i++)
+    for (i = 0u; i < 32u; i++)
         zero_node(&g_opt_nodes_onoff[i], node_vptr, NULL, 0, onoff_props[i]);
 
     zero_node(&g_fb_dir_nodes[0], node_vptr, NULL, 0, &g_opt_fb_dir_far_props);
     zero_node(&g_fb_dir_nodes[1], node_vptr, NULL, 0, &g_opt_fb_dir_near_props);
+    zero_node(&g_fb_dir_nodes[2], node_vptr, NULL, 0, &g_opt_fb_dir_around_props);
 
     zero_node(&g_pbwave_mode_nodes[0], node_vptr, NULL, 0, &g_opt_pbwave_m0_props);
     zero_node(&g_pbwave_mode_nodes[1], node_vptr, NULL, 0, &g_opt_pbwave_m1_props);
@@ -1208,6 +1250,12 @@ static void build_native_tree_nodes(unsigned node_vptr)
     init_seq_opt_table(node_vptr, g_lutview_key_recs, g_lutview_key_props,
                        g_lutview_key_nodes, g_lutview_key_ptrs,
                        A7R3_LUTVIEW_SHORTCUT_COUNT, STR_SYN_LUTVIEW_KEY_BASE, STR_SYN_LUTVIEW_KEY_G);
+    init_seq_opt_table(node_vptr, g_fb_keyopt_recs, g_fb_keyopt_props,
+                       g_fb_keyopt_nodes, g_fb_keyopt_ptrs,
+                       A7R3_FBVIEW_SHORTCUT_COUNT, STR_SYN_LUTVIEW_KEY_BASE, STR_SYN_FB_KEY_G);
+    init_seq_opt_table(node_vptr, g_radial_key_recs, g_radial_key_props,
+                       g_radial_key_nodes, g_radial_key_ptrs,
+                       A7R3_RADIAL_SHORTCUT_COUNT, STR_SYN_LUTVIEW_KEY_BASE, STR_SYN_RADIAL_SHORTCUT_G);
     init_seq_opt_table(node_vptr, g_lutview_side_recs, g_lutview_side_props,
                        g_lutview_side_nodes, g_lutview_side_ptrs,
                        A7R3_LUTVIEW_SIDE_COUNT, STR_SYN_LUTVIEW_SIDE_BASE, STR_SYN_LUTVIEW_SIDE_G);
@@ -1246,7 +1294,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     /* Page 3: Native sub-menus (LUT/SFX/FocusBracket/Video/DisplayCal) + Tracking AF */
     zero_node(&g_p3_nodes[0], node_vptr, g_sub_lut_page_ptrs,  3, &g_sub_lut_root_props);
     zero_node(&g_p3_nodes[1], node_vptr, g_sub_sfx_page_ptrs,  1, &g_sub_sfx_root_props);
-    zero_node(&g_p3_nodes[2], node_vptr, g_sub_fb_page_ptrs,   1, &g_sub_fb_root_props);
+    zero_node(&g_p3_nodes[2], node_vptr, g_sub_fb_page_ptrs,   2, &g_sub_fb_root_props);
     zero_node(&g_p3_nodes[3], node_vptr, g_sub_vid_page_ptrs,  2, &g_sub_vid_root_props);
     zero_node(&g_p3_nodes[4], node_vptr, g_sub_dcal_page_ptrs, 3, &g_sub_dcal_root_props);
     zero_node(&g_p3_nodes[5], node_vptr, g_staple_opt_ptrs,    2, &g_p4_staple_props);
@@ -1255,7 +1303,8 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p4_nodes[0], node_vptr, g_lvwave_mode_ptrs,  A7R3_LV_WAVE_MODE_COUNT, &g_p4_lvwave_props);
     zero_node(&g_p4_nodes[1], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_p4_cfg_auto_props);
     zero_node(&g_p4_nodes[2], node_vptr, NULL,                0, &g_p4_cfg_save_props);
-    zero_node(&g_p4_nodes[3], node_vptr, NULL,                0, &g_p2_rst_props);
+    zero_node(&g_p4_nodes[3], node_vptr, g_radial_key_ptrs,   A7R3_RADIAL_SHORTCUT_COUNT, &g_p4_radial_key_props);
+    zero_node(&g_p4_nodes[4], node_vptr, NULL,                0, &g_p2_rst_props);
 
     /* Sub-menu 4: Video high-bitrate, 1080p oversampling, Movie NR & DCV Soft */
     zero_node(&g_sub_vid_p1_nodes[0], node_vptr, g_vid_en_opt_ptrs,  2,                        &g_vid_en_props);
@@ -1316,10 +1365,14 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_sub_fb_p1_nodes[0], node_vptr, NULL,              0,                   &g_fb_start_props);
     zero_node(&g_sub_fb_p1_nodes[1], node_vptr, g_fb_shots_ptrs,   A7R3_FB_SHOTS_COUNT, &g_fb_shots_props);
     zero_node(&g_sub_fb_p1_nodes[2], node_vptr, g_fb_step_ptrs,    A7R3_FB_STEP_COUNT,  &g_fb_step_props);
-    zero_node(&g_sub_fb_p1_nodes[3], node_vptr, g_fb_dir_ptrs,     2,                   &g_fb_dir_props);
+    zero_node(&g_sub_fb_p1_nodes[3], node_vptr, g_fb_dir_ptrs,     3,                   &g_fb_dir_props);
     zero_node(&g_sub_fb_p1_nodes[4], node_vptr, g_fb_grp_opt_ptrs, 2,                   &g_fb_grp_props);
     zero_node(&g_sub_fb_p1_nodes[5], node_vptr, g_fb_ret_opt_ptrs, 2,                   &g_fb_ret_props);
     zero_node(&g_sub_fb_pages[0], node_vptr, g_sub_fb_p1_ptrs, 6, &g_subpage_props);
+    zero_node(&g_sub_fb_p2_nodes[0], node_vptr, g_fb_hud_opt_ptrs, 2,                        &g_fb_hud_props);
+    zero_node(&g_sub_fb_p2_nodes[1], node_vptr, g_fb_keyopt_ptrs,     A7R3_FBVIEW_SHORTCUT_COUNT, &g_fb_key_props);
+    zero_node(&g_sub_fb_p2_nodes[2], node_vptr, NULL,              0,                        &g_fb_open_props);
+    zero_node(&g_sub_fb_pages[1], node_vptr, g_sub_fb_p2_ptrs,    3, &g_subpage_props);
 
     /* Sub-menu 5: Display calibration (3 sub-pages) */
     zero_node(&g_sub_dcal_p1_nodes[0], node_vptr, NULL,              0,                        &g_dcal_live_props);
@@ -1345,7 +1398,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
-    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 4, &g_page4_props);
+    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 5, &g_page4_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 4, &g_tab7_props);
 }
@@ -1458,7 +1511,7 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         "关闭", "自动", "信道 36", "信道 44", "信道 149", "信道 161"
     };
     static const char *const fb_shots_labels[A7R3_FB_SHOTS_COUNT] = {
-        "3张", "5张", "10张", "15张", "20张", "30张", "50张", "99张"
+        "5张", "7张", "9张", "11张", "13张", "15张", "17张", "19张", "21张"
     };
     static const char *const fb_step_labels[A7R3_FB_STEP_COUNT] = {
         "1 步", "2 步", "3 步", "4 步", "5 步",
@@ -1599,11 +1652,13 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         if (!a7r3_input_get_ev_dial_shield())
             return "请先开启「屏蔽物理曝光波轮」后启用此功能";
         return "长按此键并转动前后波轮或正面转盘调节曝光补偿，松开即恢复";
-    case STR_SYN_DUAL_HUD_T:  return "水平仪与直方图同显";
+    case STR_SYN_DUAL_HUD_T:  return "DISP同显增强";
     case STR_SYN_DUAL_HUD_G:
-        return a7r3_dual_hud_has_payload()
-            ? "在电子水平仪模式下同步显示实时直方图"
-            : "未加载运行期双显载荷，当前为透传模式";
+        if (!a7r3_dual_hud_has_payload())
+            return "未加载运行期双显载荷，当前为透传模式";
+        return a7r3_dual_hud_has_v2()
+            ? "水平仪页保留全信息+直方图，直方图页同显水平仪"
+            : "在电子水平仪模式下同步显示实时直方图";
     case STR_SYN_PB_FOCUS_T:  return "相册显示焦点位置";
     case STR_SYN_PB_FOCUS_G:  return "回放照片时在画面上叠加标注对焦点位置";
     case STR_SYN_PB_SMALL:    return "小";
@@ -1717,13 +1772,20 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_FB_STEP_T:   return "对焦步幅";
     case STR_SYN_FB_STEP_G:   return "设置每两张照片之间步进马达移动的步数 (1 至 10 步)";
     case STR_SYN_FB_DIR_T:    return "步进方向";
-    case STR_SYN_FB_DIR_G:    return "设置对焦点移动方向：由近到远或由远到近";
+    case STR_SYN_FB_DIR_G:    return "设置对焦点移动方向：由近到远、由远到近，或围绕当前焦点前后等量包围（围绕模式仅奇数张）";
     case STR_SYN_FB_DIR_FAR:  return "近 -> 远";
     case STR_SYN_FB_DIR_NEAR: return "远 -> 近";
+    case STR_SYN_FB_DIR_AROUND: return "围绕焦点";
     case STR_SYN_FB_RET_T:    return "拍完回原点";
     case STR_SYN_FB_RET_G:    return "拍摄结束后自动退回起始焦点并恢复原对焦模式";
     case STR_SYN_FB_GRP_T:    return "照片以组显示";
     case STR_SYN_FB_GRP_G:    return "将同一次包围对焦拍摄的照片合并为原生连拍组（需开启相机连拍组显示）";
+    case STR_SYN_FB_HUD_T:    return "拍摄时状态常驻";
+    case STR_SYN_FB_HUD_G:    return "开始拍摄后自动显示张数计数并保持到拍摄结束（关闭则仅用短暂提示）";
+    case STR_SYN_FB_KEY_T:    return "浮窗快捷键";
+    case STR_SYN_FB_KEY_G:    return "设置在取景器长按哪个按键打开/关闭包围对焦浮窗（长按切换）";
+    case STR_SYN_FB_OPEN_T:   return "打开包围对焦浮窗";
+    case STR_SYN_FB_OPEN_G:   return "退出设置菜单并打开包围对焦侧栏（也可用长按快捷键唤出）";
     case STR_SYN_VID_SUB_T:   return "视频增强设置";
     case STR_SYN_VID_SUB_G:
         return (a7r3_video_mod_is_ready() || a7r3_video_mod_nr_is_ready() ||
@@ -1864,6 +1926,8 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_LVWAVE_PARADE:     return "实时 RGB 分量图";
     case STR_SYN_LVWAVE_WAVEVEC:    return "实时波形 + 矢量图";
     case STR_SYN_LVWAVE_FALSECOLOR: return "实时伪色曝光图";
+    case STR_SYN_RADIAL_SHORTCUT_T: return "圆盘菜单快捷键";
+    case STR_SYN_RADIAL_SHORTCUT_G: return "设置在取景器长按哪个按键呼出圆盘菜单（Fn/MENU/C1~C4，长按 0.45s）";
     case STR_SYN_LEXP_T:       return "扩展长曝档位";
     case STR_SYN_LEXP_G:
         return a7r3_long_exp_is_ready()
@@ -2005,7 +2069,8 @@ static int is_lut_proc(int proc_id)
 
 static int is_fb_proc(int proc_id)
 {
-    return proc_id >= PROC_ID_EXT_FB_SUBMENU && proc_id <= PROC_ID_EXT_FB_GROUP;
+    return (proc_id >= PROC_ID_EXT_FB_SUBMENU && proc_id <= PROC_ID_EXT_FB_GROUP) ||
+           (proc_id >= PROC_ID_EXT_FB_HUD && proc_id <= PROC_ID_EXT_FB_VIEW_OPEN);
 }
 
 static int is_vid_proc_grayout(int proc_id)
@@ -2031,6 +2096,7 @@ static int is_vid_proc_grayout(int proc_id)
 __attribute__((noinline))
 static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
 {
+    g_last_native_mgr = mgr;
     if (proc_id == PROC_ID_MOVIE_RECORDING_SETTING && a7r3_video_mod_get_enabled())
         return a7r3_video_mod_mgr_get_value(mgr, g_real_get_value, g_real_is_disable_val, out_val);
     if (is_ext_proc(proc_id)) {
@@ -2052,6 +2118,9 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
             return 1;
         case PROC_ID_EXT_LV_WAVE:
             *out_val = a7r3_lv_wave_get_mode();
+            return 1;
+        case PROC_ID_EXT_RADIAL_SHORTCUT:
+            *out_val = a7r3_radial_menu_get_shortcut();
             return 1;
         case PROC_ID_EXT_MENU_TOUCH:
             *out_val = a7r3_menu_touch_get_enabled() ? 0 : 1;
@@ -2124,6 +2193,12 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
             return 1;
         case PROC_ID_EXT_FB_GROUP:
             *out_val = a7r3_focus_bracket_get_group_photos() ? 0 : 1;
+            return 1;
+        case PROC_ID_EXT_FB_HUD:
+            *out_val = a7r3_focus_bracket_get_hud_sticky() ? 0 : 1;
+            return 1;
+        case PROC_ID_EXT_FB_SHORTCUT:
+            *out_val = a7r3_focus_bracket_view_get_shortcut();
             return 1;
         case PROC_ID_EXT_VID_ENABLE:
             *out_val = a7r3_video_mod_get_enabled() ? 0 : 1;
@@ -2209,6 +2284,7 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
 __attribute__((noinline))
 static int mgr_set_value_hook(void *mgr, int proc_id, int val)
 {
+    g_last_native_mgr = mgr;
     if (proc_id == PROC_ID_MOVIE_RECORDING_SETTING && a7r3_video_mod_get_enabled())
         return a7r3_video_mod_mgr_set_value(mgr, g_real_set_value, val);
     if (is_ext_proc(proc_id)) {
@@ -2226,6 +2302,17 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             break;
         case PROC_ID_EXT_PB_WAVE:
             a7r3_pb_wave_set_mode(val);
+            break;
+        case PROC_ID_EXT_RADIAL_SHORTCUT:
+            if (val != 0 && a7r3_lut_view_get_shortcut() == val)
+                a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
+            if (val != 0 && a7r3_display_cal_get_shortcut() == val)
+                a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+            if (val != 0 && a7r3_ev_dial_get_hold_key() == val)
+                a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+            if (val != 0 && a7r3_focus_bracket_view_get_shortcut() == val)
+                a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+            a7r3_radial_menu_set_shortcut(val);
             break;
         case PROC_ID_EXT_LV_WAVE:
             a7r3_lv_wave_set_mode(val);
@@ -2312,6 +2399,20 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
         case PROC_ID_EXT_FB_GROUP:
             a7r3_focus_bracket_set_group_photos(val == 0 ? 1 : 0);
             break;
+        case PROC_ID_EXT_FB_HUD:
+            a7r3_focus_bracket_set_hud_sticky(val == 0 ? 1 : 0);
+            break;
+        case PROC_ID_EXT_FB_SHORTCUT:
+            if (val != 0 && a7r3_lut_view_get_shortcut() == val)
+                a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
+            if (val != 0 && a7r3_display_cal_get_shortcut() == val)
+                a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+            if (val != 0 && a7r3_ev_dial_get_hold_key() == val)
+                a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+            if (val != 0 && a7r3_radial_menu_get_shortcut() == val)
+                a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
+            a7r3_focus_bracket_view_set_shortcut(val);
+            break;
         case PROC_ID_EXT_VID_ENABLE:
             a7r3_video_mod_set_enabled(val == 0 ? 1 : 0);
             break;
@@ -2353,6 +2454,10 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
                 a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
             if (val != 0 && a7r3_ev_dial_get_hold_key() == val)
                 a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+            if (val != 0 && a7r3_focus_bracket_view_get_shortcut() == val)
+                a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+            if (val != 0 && a7r3_radial_menu_get_shortcut() == val)
+                a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
             a7r3_lut_view_set_shortcut(val);
             break;
         case PROC_ID_EXT_LUT_SIDE:
@@ -2366,6 +2471,10 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
                 a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
             if (val != 0 && a7r3_ev_dial_get_hold_key() == val)
                 a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+            if (val != 0 && a7r3_focus_bracket_view_get_shortcut() == val)
+                a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+            if (val != 0 && a7r3_radial_menu_get_shortcut() == val)
+                a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
             a7r3_display_cal_set_shortcut(val);
             break;
         case PROC_ID_EXT_EV_HOLD_KEY:
@@ -2374,6 +2483,10 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
                     a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
                 if (a7r3_display_cal_get_shortcut() == val)
                     a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+                if (a7r3_focus_bracket_view_get_shortcut() == val)
+                    a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+                if (a7r3_radial_menu_get_shortcut() == val)
+                    a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
             }
             a7r3_ev_dial_set_hold_key(val);
             break;
@@ -2406,6 +2519,9 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
         a7r3_config_mark_dirty();
         return 1;
     }
+    a7r3_log_hex("SDK_NATIVE_SET=",
+                 ((unsigned long)((unsigned)proc_id & 0xffffu) << 16) |
+                 ((unsigned)val & 0xffffu));
     return g_real_set_value(mgr, proc_id, val);
 }
 
@@ -2439,6 +2555,8 @@ static int mgr_is_grayout_hook(void *mgr, int proc_id)
     if (proc_id == PROC_ID_EXT_WIFI5G && !a7r3_wifi5g_is_ready())
         return 1;
     if (is_fb_proc(proc_id) && !a7r3_focus_bracket_is_ready())
+        return 1;
+    if (proc_id == PROC_ID_EXT_RADIAL_SHORTCUT && !a7r3_radial_menu_is_ready())
         return 1;
     if (is_vid_proc_grayout(proc_id))
         return 1;
@@ -2479,6 +2597,8 @@ static int mgr_is_grayout_val_hook(void *mgr, int proc_id, int val)
     if (proc_id == PROC_ID_EXT_WIFI5G && !a7r3_wifi5g_is_ready())
         return 1;
     if (is_fb_proc(proc_id) && !a7r3_focus_bracket_is_ready())
+        return 1;
+    if (proc_id == PROC_ID_EXT_RADIAL_SHORTCUT && !a7r3_radial_menu_is_ready())
         return 1;
     if (is_vid_proc_grayout(proc_id))
         return 1;
@@ -2564,6 +2684,9 @@ static int mgr_exec_hook(void *mgr, int proc_id)
         case PROC_ID_EXT_FB_START:
             a7r3_focus_bracket_start_or_stop();
             return 1;
+        case PROC_ID_EXT_FB_VIEW_OPEN:
+            a7r3_focus_bracket_view_request_open_from_menu();
+            return 1;
         case PROC_ID_EXT_LUT_LIVE_PICK:
             a7r3_lut_view_request_open_from_menu();
             return 1;
@@ -2598,6 +2721,8 @@ static int mgr_exec_hook(void *mgr, int proc_id)
             a7r3_lut_view_reset();
             a7r3_shutter_sfx_reset();
             a7r3_focus_bracket_reset();
+            a7r3_focus_bracket_view_reset();
+            a7r3_radial_menu_reset();
             a7r3_video_mod_reset();
             a7r3_display_cal_reset();
             a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
@@ -2853,4 +2978,21 @@ int a7r3_native_tab7_take_stats(unsigned *out_mlt_hits, unsigned *out_mgr_hits,
     if (out_text_hits)
         *out_text_hits = t;
     return 1;
+}
+
+/* Directly read/write a native camera setting value through the hooked
+ * CmnViewProcessDataMgr (same path the native settings menu uses).
+ * Returns the original manager function's result (non-zero on success). */
+int a7r3_native_tab7_get_native_value(int proc_id, int *out_val)
+{
+    if (!g_real_get_value || !g_last_native_mgr || !out_val)
+        return 0;
+    return g_real_get_value(g_last_native_mgr, proc_id, out_val);
+}
+
+int a7r3_native_tab7_set_native_value(int proc_id, int val)
+{
+    if (!g_real_set_value || !g_last_native_mgr)
+        return 0;
+    return g_real_set_value(g_last_native_mgr, proc_id, val);
 }

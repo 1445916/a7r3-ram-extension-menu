@@ -6,6 +6,8 @@
 #include "a7r3_ev_dial.h"
 #include "a7r3_fb.h"
 #include "a7r3_focus_bracket.h"
+#include "a7r3_focus_bracket_view.h"
+#include "a7r3_radial_menu.h"
 #include "a7r3_frame_mask.h"
 #include "a7r3_input.h"
 #include "a7r3_long_exp.h"
@@ -234,6 +236,16 @@ static int cfg_lut_view_ready(void)
     return a7r3_lut_is_ready() && a7r3_lut_view_is_ready();
 }
 
+static int cfg_fbview_ready(void)
+{
+    return a7r3_focus_bracket_is_ready() && a7r3_focus_bracket_view_is_ready();
+}
+
+static int cfg_radial_ready(void)
+{
+    return a7r3_radial_menu_is_ready();
+}
+
 static void cfg_sfx_file_get(char *buf, unsigned cap)
 {
     int sel = a7r3_shutter_sfx_get_selected();
@@ -322,12 +334,42 @@ static void cfg_lut_item_set(const char *s)
     a7r3_lut_select(0);
 }
 
+static void cfg_radial_shortcut_set(int v)
+{
+    if (v != 0 && a7r3_lut_view_get_shortcut() == v)
+        a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
+    if (v != 0 && a7r3_display_cal_get_shortcut() == v)
+        a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+    if (v != 0 && a7r3_ev_dial_get_hold_key() == v)
+        a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+    if (v != 0 && a7r3_focus_bracket_view_get_shortcut() == v)
+        a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+    a7r3_radial_menu_set_shortcut(v);
+}
+
+static void cfg_fb_shortcut_set(int v)
+{
+    if (v != 0 && a7r3_lut_view_get_shortcut() == v)
+        a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
+    if (v != 0 && a7r3_display_cal_get_shortcut() == v)
+        a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+    if (v != 0 && a7r3_ev_dial_get_hold_key() == v)
+        a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+    if (v != 0 && a7r3_radial_menu_get_shortcut() == v)
+        a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
+    a7r3_focus_bracket_view_set_shortcut(v);
+}
+
 static void cfg_lut_shortcut_set(int v)
 {
     if (v != 0 && a7r3_display_cal_get_shortcut() == v)
         a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
     if (v != 0 && a7r3_ev_dial_get_hold_key() == v)
         a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+    if (v != 0 && a7r3_focus_bracket_view_get_shortcut() == v)
+        a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+    if (v != 0 && a7r3_radial_menu_get_shortcut() == v)
+        a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
     a7r3_lut_view_set_shortcut(v);
 }
 
@@ -337,6 +379,10 @@ static void cfg_dcal_shortcut_set(int v)
         a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
     if (v != 0 && a7r3_ev_dial_get_hold_key() == v)
         a7r3_ev_dial_set_hold_key(A7R3_EV_HOLD_OFF);
+    if (v != 0 && a7r3_focus_bracket_view_get_shortcut() == v)
+        a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+    if (v != 0 && a7r3_radial_menu_get_shortcut() == v)
+        a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
     a7r3_display_cal_set_shortcut(v);
 }
 
@@ -347,6 +393,10 @@ static void cfg_ev_hold_key_set(int v)
             a7r3_lut_view_set_shortcut(A7R3_LUTVIEW_SHORTCUT_OFF);
         if (a7r3_display_cal_get_shortcut() == v)
             a7r3_display_cal_set_shortcut(A7R3_DCAL_SHORTCUT_OFF);
+        if (a7r3_focus_bracket_view_get_shortcut() == v)
+            a7r3_focus_bracket_view_set_shortcut(A7R3_FBVIEW_SHORTCUT_OFF);
+        if (a7r3_radial_menu_get_shortcut() == v)
+            a7r3_radial_menu_set_shortcut(A7R3_RADIAL_SHORTCUT_OFF);
     }
     a7r3_ev_dial_set_hold_key(v);
 }
@@ -427,11 +477,14 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("dcal.preset",      0, 5,  a7r3_display_cal_is_ready,     a7r3_display_cal_get_preset,       a7r3_display_cal_set_preset),
 
     /* Focus Bracketing */
-    CFG_INT("fb.shots",         0, 7,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_shots_idx,  a7r3_focus_bracket_set_shots_idx),
+    CFG_INT("fb.shots",         0, 8,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_shots_idx,  a7r3_focus_bracket_set_shots_idx),
     CFG_INT("fb.step",          0, 9,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_step_idx,   a7r3_focus_bracket_set_step_idx),
-    CFG_INT("fb.dir",           0, 1,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_dir,        a7r3_focus_bracket_set_dir),
+    CFG_INT("fb.dir",           0, 2,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_dir,        a7r3_focus_bracket_set_dir),
     CFG_INT("fb.return",        0, 1,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_auto_return,a7r3_focus_bracket_set_auto_return),
     CFG_INT("fb.group",         0, 1,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_group_photos,a7r3_focus_bracket_set_group_photos),
+    CFG_INT("fb.hud",           0, 1,  a7r3_focus_bracket_is_ready,   a7r3_focus_bracket_get_hud_sticky,  a7r3_focus_bracket_set_hud_sticky),
+    CFG_INT("fb.shortcut",      0, 6,  cfg_fbview_ready,              a7r3_focus_bracket_view_get_shortcut, cfg_fb_shortcut_set),
+    CFG_INT("radial.shortcut",  0, 6,  cfg_radial_ready,             a7r3_radial_menu_get_shortcut,     cfg_radial_shortcut_set),
 
     /* Video Mod: sub-options before master enable */
     CFG_INT("vid.os",           0, 2,  a7r3_video_mod_is_ready,       a7r3_video_mod_get_os_mode,        a7r3_video_mod_set_os_mode),

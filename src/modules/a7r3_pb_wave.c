@@ -1379,7 +1379,7 @@ int a7r3_pb_wave_install(void)
 
     if (g_pb)
         return 0;
-    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY | A7R3_O_SYNC, 0);
+    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY, 0);
     if (fd < 0) {
         a7r3_log_str("SDK_PBWAVE=NO_DEVMEM\n");
         return -1;
