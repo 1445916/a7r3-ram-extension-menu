@@ -28,7 +28,8 @@ from env_config import load_local_env  # noqa: E402
 load_local_env(SDK_DIR)
 
 PLUGIN_MIN_BYTES = 4096
-PLUGIN_MAX_BYTES = 1024 * 1024
+PLUGIN_MAX_BYTES = 2 * 1024 * 1024 - 1  # matches upgraded A7R3PRE.SO (2 MiB mmap cap)
+LEGACY_LOADER_PLUGIN_LIMIT = 512 * 1024
 KMOD_MIN_BYTES = 52
 KMOD_MAX_BYTES = 65536
 LUT_EXTS = {".zplook", ".zpl", ".bin"}
@@ -212,6 +213,12 @@ def main() -> int:
         probe_src = PREBUILT_DIR / "a7r3_lut_probe.ko"
 
     check_arm_elf(plugin_src, 3, PLUGIN_MIN_BYTES, PLUGIN_MAX_BYTES, "PLUGIN.SO")  # ET_DYN=3
+    if plugin_src.stat().st_size >= LEGACY_LOADER_PLUGIN_LIMIT:
+        print(
+            f"[!] Note: PLUGIN.SO is {plugin_src.stat().st_size} B (>= 512 KiB). "
+            "Requires the upgraded /etc/A7R3PRE.SO (2 MiB mmap cap, sha256 4fc6e427...); "
+            "legacy 512 KiB loader (ec8eda0e...) will reject it."
+        )
     check_arm_elf(fl4_src, 1, KMOD_MIN_BYTES, KMOD_MAX_BYTES, "FL4.KO")           # ET_REL=1
     check_arm_elf(probe_src, 1, KMOD_MIN_BYTES, KMOD_MAX_BYTES, "LUT_PRB.KO")     # ET_REL=1
 
