@@ -14,6 +14,10 @@
 > - **[完整版操作手册（详细版）](docs/OPERATION_MANUAL.md)** — 每个拓展功能在哪一页、怎么打开、每个选项是什么意思、变灰了怎么排查。
 > - **[小白版操作手册](docs/OPERATION_MANUAL_BEGINNER.md)** — 只讲每个功能怎么打开、怎么用，不讲原理；第一次使用推荐先看这一份。
 
+> [!TIP]
+> ### 桌面端图形界面（Beta 测试）
+> - **[Desktop UI Preview 0.1.0（Beta 测试版 / Pre-release）](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/desktop-preview-0.1.0)** — 图形化向导客户端，**目前仍处于 Beta 测试阶段**（GitHub 首页右侧栏仅展示 `Latest` 正式版，需从此链接或 Releases 列表页进入）。
+
 面向 **Sony α7R III（ILCE-7RM3，目标固件 v3.10）** 的纯内存（Pure-RAM）动态拓展框架与自动化工具链。通过 USB Service Mode 将纯原创自研 `.so` 注入运行中的 `im.elf` 进程内存，在相机原厂 `MENU` 顶栏原生扩展出**第 7 大类「拓展菜单」**（用户态挂钩严格仅改 `.got` 与可写虚表，可选内核/RTOS 增强 `a7r3_fl4.ko` 仅作用于运行期内存）；全程**零 Flash / NAND 写入**，相机断电重启后 100% 恢复原厂状态。
 
 > [!CAUTION]
