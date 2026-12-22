@@ -282,6 +282,27 @@ select.input option { color: #16222f; }
 details.advanced summary { cursor: pointer; font-weight: 650; font-size: 14.5px; }
 details.advanced summary:hover { color: var(--accent); }
 
+/* ---------- persistent-entry beta ---------- */
+.beta-box {
+  margin-top: 16px; border: 1px solid var(--bad-border); border-radius: 11px;
+  background: var(--bad-bg); padding: 15px 17px;
+}
+.beta-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.beta-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.beta-tag {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.6px;
+  background: var(--warn); color: #231a02; padding: 2px 8px; border-radius: 999px; vertical-align: 2px;
+}
+.beta-risk { line-height: 1.7; margin: 10px 0 12px; }
+.check-row { display: flex; gap: 9px; align-items: flex-start; font-size: 13.5px; line-height: 1.6; cursor: pointer; }
+.check-row input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--bad); flex: none; }
+.persist-confirm-row { margin-top: 12px; flex-wrap: wrap; }
+.persist-input { width: 200px; flex: none; }
+.beta-actions { margin-top: 14px; }
+.btn.danger { border-color: var(--bad-border); color: var(--bad); background: rgba(255, 138, 122, 0.08); }
+.btn.danger:hover:not(:disabled) { background: rgba(255, 138, 122, 0.16); }
+.beta-hint { margin: 10px 0 0; }
+
 /* ---------- log drawer ---------- */
 .log-drawer {
   position: fixed; left: 228px; right: 0; bottom: 0; z-index: 50;

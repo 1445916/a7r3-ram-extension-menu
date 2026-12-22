@@ -105,6 +105,11 @@ async function browserCall(method: string, _params: any): Promise<any> {
     emit({ event: "log", data: { line: "[预览] 浏览器模式不下载更新，桌面应用中会从 GitHub 拉取最新注入文件。" } });
     return { exit_code: 0, up_to_date: true, updated: [], latest_sha: "预览" };
   }
+  if (method === "persistent_entry") {
+    emit({ event: "log", data: { line: "[预览] 浏览器模式不连接相机：固化操作（Beta）仅在桌面应用中执行。" } });
+    return { exit_code: 0, preview: true, action: _params?.action ?? "check",
+      output_tail: "浏览器预览模式：未执行任何相机操作。" };
+  }
   if (method === "one_click" || method === "restore_driver") {
     emit({ event: "log", data: { line: "浏览器预览模式无法执行真机注入，请使用桌面应用版本。" } });
     return { exit_code: -1, preview: true };

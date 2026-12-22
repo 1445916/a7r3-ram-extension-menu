@@ -41,6 +41,7 @@ Copy-Tree (Join-Path $repoRoot 'lut_cubes') (Join-Path $stage 'lut_cubes')
 New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -Force | Out-Null
 Copy-Item (Join-Path $repoRoot 'docs\OPERATION_MANUAL.md') (Join-Path $stage 'docs') -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $repoRoot 'docs\OPERATION_MANUAL_BEGINNER.md') (Join-Path $stage 'docs') -ErrorAction SilentlyContinue
+Copy-Item (Join-Path $repoRoot 'docs\PERSISTENT_ENTRY_GUIDE.md') (Join-Path $stage 'docs') -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $repoRoot 'requirements.txt') (Join-Path $stage 'requirements.txt') -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $repoRoot '.env.example') (Join-Path $stage '.env.example') -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $repoRoot '一键注入拓展菜单.bat') (Join-Path $stage '一键注入拓展菜单.bat') -ErrorAction SilentlyContinue

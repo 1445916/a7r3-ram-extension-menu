@@ -4,12 +4,14 @@ sd_card/
 *.so
 !prebuilt/
 !prebuilt/demo_native_tab7_ram.so
+!prebuilt/a7r3_loader_preload.so
 *.ko
 !prebuilt/a7r3_fl4.ko
 !prebuilt/a7r3_lut_probe.ko
 !prebuilt/a7r3_bulb14.ko
 *.o
 *.elf
+!tools/camera_dump/nf10_dump.elf
 *.bin
 !prebuilt/default-18.bin
 *.out

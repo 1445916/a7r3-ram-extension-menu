@@ -68,6 +68,7 @@ const HOOK_INFO: Record<string, { label: string; desc: string }> = {
 
 const ENV_INFO: Record<string, { label: string; okDetail: string; badDetail: string }> = {
   "Prebuilt plugin .so": { label: "拓展菜单插件本体", okDetail: "已随包带好，这是菜单本体文件", badDetail: "缺失时就装不上菜单，请重新安装应用" },
+  "Persistent entry loader": { label: "固化入口加载器（Beta）", okDetail: "固化安装时写入相机的入口库，已随包带好", badDetail: "缺失或版本不一致时固化（Beta）功能不可用，内存注入不受影响，请重新安装应用" },
   "LUT kernel module a7r3_fl4.ko": { label: "滤镜核心模块", okDetail: "套滤镜、B门、4:3 等功能要用它", badDetail: "缺失时滤镜等功能用不了，请重新安装应用" },
   "Read-only probe a7r3_lut_probe.ko": { label: "滤镜安全检查模块", okDetail: "启动滤镜前自动做安全检查", badDetail: "缺失时滤镜会被禁用，请重新安装应用" },
   "Default 18-look pack": { label: "内置 18 种滤镜", okDetail: "开箱就能选的 18 种颜色风格", badDetail: "内置滤镜没了，请重新安装应用" },
@@ -147,6 +148,12 @@ export default function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<any>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+
+  // Persistent-entry (Flash) Beta state — double authorization required
+  const [persistBusy, setPersistBusy] = useState(false);
+  const [persistAck, setPersistAck] = useState(false);
+  const [persistConfirm, setPersistConfirm] = useState("");
+  const persistReady = persistAck && persistConfirm.trim() === "确认固化";
 
   const pushLog = useCallback((text: string, kind: LogLine["kind"] = "log") => {
     setLogs((prev) => [...prev.slice(-299), { id: ++logSeq, time: now(), text, kind }]);
@@ -546,10 +553,53 @@ export default function App() {
     if (r.kind === "pickAudio") return pickAudio();
     if (r.kind === "pickFolder") return pickLutFolder();
     if (r.kind === "pickOutDir") return pickOutDir();
+    if (r.kind === "persistCheck") return persistentAction("check");
+    if (r.kind === "persistInstall") return persistentAction("install");
+    if (r.kind === "persistRestore") return persistentAction("restore");
     if (r.kind === "updateCheck") return checkUpdate(true);
     if (r.kind === "updateApply") return applyUpdate();
     if (r.kind === "reload") { window.location.reload(); return; }
     if (r.kind === "run") return run(r.method, r.label, r.opts);
+  }
+
+  async function persistentAction(action: "check" | "install" | "restore") {
+    if (persistBusy) return;
+    const writeActions = action !== "check";
+    if (writeActions && !persistReady) {
+      pushLog("固化操作需要先完成风险确认。", "err");
+      return;
+    }
+    if (writeActions && !window.confirm(
+      action === "restore"
+        ? "即将回滚固化入口：删除相机 /etc/ld.so.preload 与 /etc/A7R3PRE.SO（闪存写入操作）。请确认电量充足、数据线连接稳定。是否继续？"
+        : "即将执行固化安装：将向相机闪存写入入口库、启用开机预加载并清零 nflasha5 头部 64 字节。安装前会自动备份，前置自检失败将中止写入。固化后仍需冷重启生效。请确认电量充足（建议 50% 以上）、数据线连接稳定。是否继续？",
+    )) return;
+    setPersistBusy(true);
+    clearFailure();
+    pushLog(`—— ${action === "check" ? "检查固化状态" : action === "install" ? "执行固化安装" : "回滚固化入口"} ——`);
+    try {
+      const r = await backendCall("persistent_entry", {
+        action,
+        approved_flash: writeActions,
+      });
+      const code = r?.exit_code;
+      if (code !== undefined && code !== null && code !== 0) {
+        const f: FailureInfo = r?.failure ?? explainText(r?.output_tail ?? "persistent entry failed");
+        applyFailure(f, { kind: action === "check" ? "persistCheck" : action === "install" ? "persistInstall" : "persistRestore" });
+        pushLog(`${action === "check" ? "检查固化状态" : "固化操作"}：${f.title}`, "err");
+        return r;
+      }
+      pushLog(action === "check" ? "固化状态检查完成。" : "固化操作完成。", "ok");
+      if (r?.output_tail) pushLog(r.output_tail.split("\n").slice(-12).join("\n"));
+      return r;
+    } catch (err) {
+      const f = explainText(String(err));
+      applyFailure(f, { kind: action === "check" ? "persistCheck" : action === "install" ? "persistInstall" : "persistRestore" });
+      pushLog(`固化操作：${f.title}`, "err");
+      return null;
+    } finally {
+      setPersistBusy(false);
+    }
   }
 
   function goto(view: View) {
@@ -860,6 +910,48 @@ export default function App() {
               <p className="muted">
                 注入完成后将保留临时驱动，以便随时查询状态。全部操作完成后点击「恢复驱动」，系统将切换回原厂驱动，相机可正常作为存储设备使用。「卸载插件」仅卸载相机内存中的拓展插件，无需重启相机。
               </p>
+
+              <div className="beta-box">
+                <div className="beta-head">
+                  <h3>固化入口安装 <span className="beta-tag">Beta</span></h3>
+                  <span className="panel-note">写入相机闪存 · 高风险</span>
+                </div>
+                <p className="muted beta-risk">
+                  固化安装将向相机闪存分区（/etc）写入预加载入口，启用开机预加载，并清零 /dev/nflasha5
+                  头部 64 字节以禁用 WBI 休眠快启，使拓展菜单支持开机自动加载。默认内存注入不会修改闪存；
+                  固化操作可能导致相机无法启动（变砖）、数据丢失或失去官方保修，且仅适用于 ILCE-7RM3 v3.10。
+                  安装前将自动完成全盘备份与内存自检，自检失败将中止写入；如需恢复，可在下方「回滚固化入口」。
+                  操作前请确保电量充足（建议 50% 以上），过程中请勿断电、断开 USB 或强制关机。
+                </p>
+                <label className="check-row">
+                  <input type="checkbox" checked={persistAck} onChange={(e) => setPersistAck(e.target.checked)} />
+                  <span>已完整阅读上述风险，理解可能导致变砖、数据丢失及保修失效，愿意自行承担后果。</span>
+                </label>
+                <div className="field-row persist-confirm-row">
+                  <span className="muted">再次输入「确认固化」以完成授权：</span>
+                  <input
+                    className="input persist-input"
+                    value={persistConfirm}
+                    onChange={(e) => setPersistConfirm(e.target.value)}
+                    placeholder="确认固化"
+                    disabled={persistBusy}
+                  />
+                </div>
+                <div className="actions beta-actions">
+                  <button type="button" className="btn" disabled={persistBusy} onClick={() => persistentAction("check")}>
+                    {persistBusy ? "处理中…" : "检查固化状态（只读）"}
+                  </button>
+                  <button type="button" className="btn danger" disabled={persistBusy || !persistReady} onClick={() => persistentAction("install")}>
+                    执行固化安装
+                  </button>
+                  <button type="button" className="btn" disabled={persistBusy || !persistReady} onClick={() => persistentAction("restore")}>
+                    回滚固化入口
+                  </button>
+                </div>
+                <p className="muted beta-hint">
+                  未完成双重授权时，写入操作按钮不可用。固化完成后请冷重启（拔插电池或关机重启），菜单将显示「一键注入」入口。
+                </p>
+              </div>
             </details>
           </>
         )}

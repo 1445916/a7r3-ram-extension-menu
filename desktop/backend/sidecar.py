@@ -31,6 +31,8 @@ import urllib.request
 import wave
 
 EXPECTED_SO_SHA256 = "99f161da868d29569943b519b3bf35dea1d2d871ec1d2988647a2cb461d4078f"
+# Persistent-entry (Beta) loader pinned by tools/camera_dump/preload_write.py LIB_SHA.
+EXPECTED_LOADER_SHA256 = "bdc0cf60c7b85d07c12e551f2ba77e5b4c2486701d29fc65025edeb64f4d99b4"
 
 # Built-in updater: injection payloads + runtime tool scripts synced from GitHub.
 UPDATE_REPO = "Kevin2651486613/a7r3-ram-extension-menu"
@@ -246,6 +248,10 @@ def _detect_step(output: str) -> int | None:
 # (regex, title, reason, suggestion) — plain-language failure explanations.
 # Order matters: more specific patterns first.
 FAILURE_PATTERNS = [
+    (r"ld\.so\.preload.*非预期|含非预期内容|拒绝自动覆盖|RAM 自检未通过|入口库.*SHA-256 不匹配|SHA-256 不匹",
+     "固化写入已中止（未写入闪存）",
+     "前置自检未通过，为避免误写闪存程序已自动中止，此次操作未修改相机任何内容。",
+     "请按日志提示处理：确认入口库文件完整（重新安装应用）、或人工检查 /etc/ld.so.preload 内容后重试。"),
     (r"urlopen error|HTTP Error|rate limit|WinError 10060|WinError 10054|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|检查更新失败|更新失败",
      "无法连接 GitHub，更新下载失败",
      "当前计算机无法访问 GitHub 以下载最新注入文件，可能是网络未连接或访问频率受限。",
@@ -428,6 +434,14 @@ class Sidecar:
                     f"{so.stat().st_size:,} bytes, sha256 {digest[:12]}…（与随包版本不一致）")
         else:
             add("Prebuilt plugin .so", False, "missing: prebuilt/demo_native_tab7_ram.so")
+        loader = prebuilt / "a7r3_loader_preload.so"
+        if loader.exists():
+            ldigest = hashlib.sha256(loader.read_bytes()).hexdigest()
+            add("Persistent entry loader", ldigest == EXPECTED_LOADER_SHA256,
+                f"{loader.stat().st_size:,} bytes, sha256 {ldigest[:12]}…"
+                if ldigest == EXPECTED_LOADER_SHA256 else "与固化安装器钉死版本不一致")
+        else:
+            add("Persistent entry loader", False, "missing: prebuilt/a7r3_loader_preload.so")
         for rel, label in [
             ("prebuilt/a7r3_fl4.ko", "LUT kernel module a7r3_fl4.ko"),
             ("prebuilt/a7r3_lut_probe.ko", "Read-only probe a7r3_lut_probe.ko"),
@@ -942,6 +956,30 @@ class Sidecar:
             result["failure"] = explain_failure("\n".join(lines))
         return result
 
+    def m_persistent(self, params):
+        """Beta: wrap tools/install_persistent_entry.py (persistent entry Flash install).
+
+        The desktop UI collects two authorizations (risk acknowledgement +
+        explicit confirmations) and passes --approved-flash; the sidecar
+        never grants it on its own. Actions: check (read-only) / install /
+        zero-wbi / restore / reboot."""
+        action = str(params.get("action") or "check")
+        if action not in ("check", "install", "zero-wbi", "restore", "reboot"):
+            return {"exit_code": 2, "output_tail": f"未知固化操作：{action}"}
+        argv = [sys.executable, str(self.root / "tools" / "install_persistent_entry.py"), action]
+        if params.get("skip_backup"):
+            argv.append("--skip-backup")
+        if params.get("approved_flash"):
+            argv.append("--approved-flash")
+        if params.get("reboot") and action == "install":
+            argv.append("--reboot")
+        code, lines = self.run_streaming_collect(argv, timeout=1800)
+        result = {"exit_code": code, "action": action,
+                  "output_tail": "\n".join(lines[-40:])}
+        if code != 0:
+            result["failure"] = explain_failure("\n".join(lines))
+        return result
+
     def m_quit_plugin(self, params):
         code, output = self._run_with_driver_fallback("quit", "quit")
         result = {"exit_code": code}
@@ -963,6 +1001,7 @@ class Sidecar:
             "lut_stat": self.m_lut_stat,
             "restore_driver": self.m_restore_driver,
             "quit_plugin": self.m_quit_plugin,
+            "persistent_entry": self.m_persistent,
             "update_check": self.m_update_check,
             "update_apply": self.m_update_apply,
         }
@@ -1032,6 +1071,7 @@ def main():
     emit("ready", {"methods": ["ping", "check_env", "demo", "lut_scan", "lut_convert",
                                 "sfx_probe", "sfx_convert", "one_click",
                                 "status", "lut_stat", "restore_driver", "quit_plugin",
+                                "persistent_entry",
                                 "update_check", "update_apply"]})
     for line in sys.stdin:
         line = line.strip()
