@@ -8,28 +8,28 @@ type FailureInfo = { title: string; reason: string; suggestion: string; step?: n
 
 function explainText(text: string): FailureInfo {
   if (/ffmpeg/i.test(text)) {
-    return { title: "电脑还缺一个处理 MP3 的部件",
-      reason: "MP3 需要一个解码小工具（FFmpeg），当前电脑上找不到它；WAV 文件则不需要。",
-      suggestion: "先把音频转成 WAV 再导入，或者在电脑上装好 FFmpeg 后重试。" };
+    return { title: "缺少音频解码组件（FFmpeg）",
+      reason: "MP3 解码需要 FFmpeg 组件，当前计算机未找到该组件；WAV 文件则无需此组件。",
+      suggestion: "请将音频转换为 WAV 后再导入，或安装 FFmpeg 后重试。" };
   }
   if (/\.cube|LUT_3D/i.test(text)) {
-    return { title: "这个 .cube 滤镜文件读不懂",
-      reason: "它可能不是 3D LUT 文件，或者内容不完整。",
-      suggestion: "换一个确认完好的 .cube 文件再试。" };
+    return { title: "无法解析该 .cube 滤镜文件",
+      reason: "该文件可能不是有效的 3D LUT 文件，或内容不完整。",
+      suggestion: "请更换确认完好的 .cube 文件后重试。" };
   }
   if (/not found|找不到|不存在/i.test(text)) {
-    return { title: "没找到你要用的文件",
-      reason: "选的文件或文件夹不存在了，可能被移动或改名了。",
-      suggestion: "重新选择一次文件或文件夹，再试。" };
+    return { title: "未找到所选文件",
+      reason: "所选文件或文件夹已不存在，可能已被移动或重命名。",
+      suggestion: "请重新选择文件或文件夹后重试。" };
   }
   if (/start offset|beyond|太短/i.test(text)) {
-    return { title: "要用的那段声音不存在或太短",
-      reason: "设置的开始时间已经超过了音频长度，或者剩下的内容太短。",
-      suggestion: "把「从第几秒开始」改小一点再试。" };
+    return { title: "所选音频片段不存在或过短",
+      reason: "设置的起始时间已超过音频长度，或剩余片段过短。",
+      suggestion: "请减小「从第几秒开始」的设置后重试。" };
   }
-  return { title: "这一步没成功",
-    reason: "具体原因在下方日志里。",
-    suggestion: "保持相机开机、数据线别动，点重试一次；还不行就把日志发给开发者帮忙看。" };
+  return { title: "操作未成功",
+    reason: "具体原因见下方运行日志。",
+    suggestion: "请保持相机开机并勿断开数据线后重试；仍失败时，请将日志提供给开发者排查。" };
 }
 type View = "inject" | "lut" | "sfx" | "diag";
 
@@ -67,13 +67,13 @@ const HOOK_INFO: Record<string, { label: string; desc: string }> = {
 };
 
 const ENV_INFO: Record<string, { label: string; okDetail: string; badDetail: string }> = {
-  "Prebuilt plugin .so": { label: "拓展菜单插件本体", okDetail: "已随包带好，这是菜单本体文件", badDetail: "缺了就装不上菜单，请重新安装应用" },
-  "LUT kernel module a7r3_fl4.ko": { label: "滤镜核心模块", okDetail: "套滤镜、B门、4:3 等功能要用它", badDetail: "缺了滤镜等功能用不了，请重新安装应用" },
-  "Read-only probe a7r3_lut_probe.ko": { label: "滤镜安全检查模块", okDetail: "启动滤镜前自动做安全检查", badDetail: "缺了滤镜会被禁用，请重新安装应用" },
+  "Prebuilt plugin .so": { label: "拓展菜单插件本体", okDetail: "已随包带好，这是菜单本体文件", badDetail: "缺失时就装不上菜单，请重新安装应用" },
+  "LUT kernel module a7r3_fl4.ko": { label: "滤镜核心模块", okDetail: "套滤镜、B门、4:3 等功能要用它", badDetail: "缺失时滤镜等功能用不了，请重新安装应用" },
+  "Read-only probe a7r3_lut_probe.ko": { label: "滤镜安全检查模块", okDetail: "启动滤镜前自动做安全检查", badDetail: "缺失时滤镜会被禁用，请重新安装应用" },
   "Default 18-look pack": { label: "内置 18 种滤镜", okDetail: "开箱就能选的 18 种颜色风格", badDetail: "内置滤镜没了，请重新安装应用" },
   "Log/HLG Rec.709 pack": { label: "Log/HLG 还原滤镜包", okDetail: "拍灰片时一键还原颜色用", badDetail: "缺失时 Log 还原包不可用，请重新安装应用" },
-  "Windows driver helper": { label: "Windows 驱动小助手", okDetail: "注入时临时换驱动用，已随包带好", badDetail: "缺了无法自动换驱动，请重新安装应用" },
-  "Console tool": { label: "注入工具本体", okDetail: "实际执行注入的程序，已随包带好", badDetail: "缺了无法注入，请重新安装应用" },
+  "Windows driver helper": { label: "Windows 驱动小助手", okDetail: "注入时临时换驱动用，已随包带好", badDetail: "缺失时无法自动换驱动，请重新安装应用" },
+  "Console tool": { label: "注入工具本体", okDetail: "实际执行注入的程序，已随包带好", badDetail: "缺失时无法注入，请重新安装应用" },
   "One-click script": { label: "一键注入脚本（桌面版不需要）", okDetail: "命令行版用的脚本", badDetail: "使用桌面应用点按钮注入即可，此项可忽略" },
   "Python package: keystone-engine": { label: "汇编小部件", okDetail: "已打包进应用，你不用自己安装", badDetail: "应用包内部件缺失，请重新安装应用" },
   "Python package: pyusb": { label: "USB 通信部件", okDetail: "已打包进应用，你不用自己安装", badDetail: "应用包内部件缺失，请重新安装应用" },
@@ -216,7 +216,7 @@ export default function App() {
   }
 
   async function applyUpdate() {
-    if (!window.confirm("将从 GitHub 下载最新注入文件并替换本机的旧文件（替换前会自动备份，失败会自动恢复）。继续吗？")) return;
+    if (!window.confirm("即将从 GitHub 下载最新注入文件并替换本机旧文件（替换前自动备份，失败自动恢复）。是否继续？")) return;
     setUpdateBusy(true);
     pushLog("—— 下载最新注入文件 ——");
     try {
@@ -271,7 +271,7 @@ export default function App() {
           .then((u) => {
             setUpdateInfo(u);
             if (u?.changed?.length) {
-              pushLog(`发现注入文件新版：${u.changed.length} 个文件可更新，去「状态与更新」页点「下载更新」。`);
+              pushLog(`发现注入文件新版：${u.changed.length} 个文件可更新，去「状态与更新」页点击「下载更新」。`);
             }
           })
           .catch(() => {});
@@ -306,7 +306,7 @@ export default function App() {
       pushLog(`${label}：完成`, "ok");
       if (r?.output_tail) pushLog(r.output_tail.split("\n").slice(-12).join("\n"));
       if (method === "one_click" || method === "restore_driver" || method === "quit_plugin") {
-        pushLog("正在自动确认相机里的插件状态…");
+        pushLog("正在自动验证相机插件状态…");
         await refreshCameraStatus(true);
         await refreshLutStatus(true);
       }
@@ -483,8 +483,8 @@ export default function App() {
             p.connected
               ? p.plugin === "running"
                 ? "相机状态：插件正在运行"
-                : "相机状态：插件还没装进相机"
-              : "相机状态：相机还没连上",
+                : "相机状态：插件尚未装进相机"
+              : "相机状态：相机尚未连上",
             p.connected && p.plugin === "running" ? "ok" : "log",
           );
         }
@@ -513,7 +513,7 @@ export default function App() {
         setLutStatus(r.parsed);
         clearFailure();
         pushLog(
-          r.parsed.fl4_loaded ? "滤镜状态：滤镜模块已加载" : "滤镜状态：滤镜模块还没加载",
+          r.parsed.fl4_loaded ? "滤镜状态：滤镜模块已加载" : "滤镜状态：滤镜模块尚未加载",
           r.parsed.fl4_loaded ? "ok" : "log",
         );
       } else {
@@ -605,10 +605,10 @@ export default function App() {
   };
   const viewTitle = viewTitles[view];
   const viewSubs: Record<View, string> = {
-    inject: "连上相机，一键把拓展菜单装进相机，装完自动帮你确认好没好",
-    lut: "把 .cube 滤镜文件转换成相机能用的包，再拷到 SD 卡上用",
-    sfx: "把喜欢的 MP3/WAV，做成相机的快门声音",
-    diag: "相机和插件现在什么状态、电脑部件齐不齐、注入文件是不是最新版",
+    inject: "连接相机后一键注入拓展菜单，注入完成后自动验证结果",
+    lut: ".cube 滤镜文件转换为相机可用的 .zplook 包",
+    sfx: "将 MP3/WAV 音频转换为相机支持的快门音效格式",
+    diag: "查看相机与插件状态、电脑环境完整性及注入文件更新情况",
   };
   const viewSub = (view === "inject" && !isTauri())
     ? "浏览器预览模式：真机功能请打开桌面应用"
@@ -617,23 +617,23 @@ export default function App() {
   // ---- 相机状态页的派生文案 ----
   const cam = camStatus;
   const camHero = !cam
-    ? { mod: "idle", title: "还没查过相机状态", desc: "点「刷新状态」，看看拓展插件有没有在相机里运行起来。" }
+    ? { mod: "idle", title: "尚未查询相机状态", desc: "点击「刷新相机状态」，确认拓展插件是否已在相机内运行。" }
     : !cam.connected
-      ? { mod: "bad", title: "相机还没连上", desc: "电脑现在找不到你的相机。请插好直连数据线、打开相机电源，然后再点「刷新状态」试一次。" }
+      ? { mod: "bad", title: "未检测到相机", desc: "计算机未检测到相机。请确认相机已开机并正确连接直连数据线，然后点击「刷新相机状态」重试。" }
       : cam.plugin === "running"
-        ? { mod: "ok", title: "拓展插件正在相机里运行", desc: "插件已经在相机里活着了。下面的清单里标绿的就是正在工作的功能，标灰的是还没就绪的。" }
+        ? { mod: "ok", title: "拓展插件正在相机内运行", desc: "拓展插件已在相机内正常运行。下表绿色标记表示功能已就绪，灰色标记表示尚未就绪。" }
         : cam.plugin === "not_deployed"
-          ? { mod: "idle", title: "插件还没装进相机", desc: "相机连着、但拓展插件还没进去。去「一键注入」页点大按钮装好之后，再回来这里确认。" }
-          : { mod: "idle", title: "还看不清插件状态", desc: "这次没读清楚插件现在是装好还是没装好。点「刷新状态」再试一次。" };
+          ? { mod: "idle", title: "插件尚未安装", desc: "相机已连接，但拓展插件尚未安装。请前往「一键注入」页完成注入后，再返回此处确认。" }
+          : { mod: "idle", title: "插件状态未知", desc: "本次未能确认插件安装状态，请点击「刷新相机状态」重试。" };
   const camPluginText = !cam
-    ? "还没查过"
+    ? "尚未查询"
     : !cam.connected
       ? "相机未连接"
       : cam.plugin === "running"
         ? "运行中"
         : cam.plugin === "not_deployed"
-          ? "还没装进相机"
-          : "看不清，刷新再试";
+          ? "尚未安装"
+          : "状态未知";
   const camHookEntries = cam ? Object.entries(HOOK_INFO) : [];
   const camHooks = (cam?.hooks ?? {}) as Record<string, boolean>;
 
@@ -679,7 +679,7 @@ export default function App() {
       : cam.plugin === "running"
         ? "运行中"
         : cam.plugin === "not_deployed"
-          ? "还没装进相机"
+          ? "尚未安装"
           : "状态未知";
 
   // ---- 注入文件更新的派生状态 ----
@@ -694,7 +694,7 @@ export default function App() {
           <div className="brand-mark">A7</div>
           <div>
             <div className="brand-title">A7R3 拓展工具</div>
-            <div className="brand-sub">纯内存注入 · 不刷机</div>
+            <div className="brand-sub">纯内存注入 · 无需刷机</div>
           </div>
         </div>
         <nav className="nav">
@@ -725,7 +725,7 @@ export default function App() {
           </div>
           <span className={`pill ${connected ? "ok" : connected === false ? "bad" : ""}`}>
             <span className="dot" />
-            {connected === null ? "程序启动中…" : connected ? `运行正常${version ? ` · ${version}` : ""}` : "程序没起来，请重启应用"}
+            {connected === null ? "程序启动中…" : connected ? `运行正常${version ? ` · ${version}` : ""}` : "应用启动失败，请重新启动应用"}
           </span>
         </header>
 
@@ -733,16 +733,16 @@ export default function App() {
           <section className="failure-card" role="alert">
             <div className="failure-icon">!</div>
             <div className="failure-body">
-              <h3>出了点问题：{failure.title}</h3>
+              <h3>操作未成功：{failure.title}</h3>
               <p>{failure.reason}</p>
-              <p className="failure-suggestion"><b>接下来怎么做：</b>{failure.suggestion}</p>
+              <p className="failure-suggestion"><b>处理建议：</b>{failure.suggestion}</p>
               <div className="hero-actions">
                 {lastRetry && (
                   <button type="button" className="btn primary" disabled={running || statusBusy || lutBusy || sfxBusy} onClick={retryFailure}>
-                    重试这一步
+                    重新尝试
                   </button>
                 )}
-                <button type="button" className="btn ghost" onClick={scrollToLogs}>看详细日志</button>
+                <button type="button" className="btn ghost" onClick={scrollToLogs}>查看详细日志</button>
                 <button type="button" className="btn ghost" onClick={() => { setFailure(null); setLastRetry(null); }}>收起</button>
               </div>
             </div>
@@ -755,14 +755,14 @@ export default function App() {
               <div className="ov-card">
                 <div className="ov-title">电脑环境</div>
                 <div className={`ov-state ${!envItems ? "idle" : envCriticalOk ? "ok" : "bad"}`}>
-                  {!envItems ? "还没检查" : envCriticalOk ? "✓ 关键部件齐全" : "✗ 还缺部件"}
+                  {!envItems ? "尚未检查" : envCriticalOk ? "✓ 必备组件完整" : "✗ 必备组件缺失"}
                 </div>
                 <button type="button" className="btn small" disabled={running} onClick={() => checkEnv()}>重新检查</button>
               </div>
               <div className="ov-card">
-                <div className="ov-title">相机里的插件</div>
+                <div className="ov-title">插件运行状态</div>
                 <div className={`ov-state ${cam?.connected && cam.plugin === "running" ? "ok" : "idle"}`}>
-                  {cam ? summaryPluginText : "还没查询"}
+                  {cam ? summaryPluginText : "尚未查询"}
                 </div>
                 <button type="button" className="btn small" disabled={statusBusy} onClick={() => refreshCameraStatus()}>{statusBusy ? "查询中…" : "查询状态"}</button>
               </div>
@@ -770,14 +770,14 @@ export default function App() {
                 <div className="ov-title">注入文件版本</div>
                 <div className={`ov-state ${updateInfo?.exit_code === 1 || updateAvailable ? "warn" : "ok"}`}>
                   {!updateInfo
-                    ? "还没检查"
+                    ? "尚未检查"
                     : updateInfo.exit_code === 1
-                      ? "没查成，去看看"
+                      ? "检查未完成"
                       : updateAvailable
                         ? "有新版可更新"
                         : "✓ 已是最新版"}
                 </div>
-                <button type="button" className="btn small" onClick={() => goto("diag")}>去更新</button>
+                <button type="button" className="btn small" onClick={() => goto("diag")}>查看更新</button>
               </div>
             </section>
 
@@ -792,17 +792,17 @@ export default function App() {
                 disabled={running || !envCriticalOk}
                 onClick={() => run("one_click", "真机一键注入", {
                   resetSteps: true,
-                  confirmText: "将对已连接的相机执行真机注入（会临时切换驱动并进入服务模式）。请确认：相机为 ILCE-7RM3 v3.10、电量充足、使用直连数据线。继续吗？",
+                  confirmText: "即将对已连接的相机执行真机注入：此过程会临时切换 USB 驱动并进入服务模式。继续前请确认：相机型号为 ILCE-7RM3 且固件为 v3.10、电量充足、使用直连数据线。是否继续？",
                 })}
               >
-                {running ? "注入进行中，请不要动数据线…" : "真机一键注入（装好拓展菜单）"}
+                {running ? "注入进行中，请勿断开数据线…" : "执行真机注入"}
               </button>
               <p className="block-note">
                 {!envItems
-                  ? "正在检查电脑环境，稍等一下就能点上面的按钮了。"
+                  ? "正在检查电脑环境，检查完成后即可执行注入。"
                   : !envCriticalOk
-                    ? "电脑环境还没全部就绪，先点上方「重新检查」处理标红的部件，齐了才能注入。"
-                    : "开始前请确认：相机是 ILCE-7RM3、系统 v3.10、电量充足、用直连数据线（不要扩展坞），USB 连接设为「大容量存储」。整个过程请保持相机开机、别动数据线。"}
+                    ? "电脑环境尚未就绪，请先点击上方「重新检查」处理标红项目，全部通过后方可注入。"
+                    : "注入前请确认：相机型号为 ILCE-7RM3、固件版本为 v3.10、电量充足、使用直连数据线（请勿使用扩展坞），USB 连接模式设为「大容量存储」。注入过程中请保持相机开机，不要断开数据线。"}
               </p>
               <ol className="steps-v">
                 {STEPS.map((name, i) => (
@@ -813,19 +813,19 @@ export default function App() {
                   </li>
                 ))}
               </ol>
-              <p className="muted">注入进度 {injected} / {STEPS.length} 步。注入成功后会自动查一次相机状态，确认装没装好。</p>
+              <p className="muted">注入进度 {injected} / {STEPS.length} 步。注入成功后将自动查询相机状态并验证结果。</p>
             </section>
 
             <section className="card panel">
               <div className="panel-head">
-                <h2>装好没有？验证结果</h2>
-                <button type="button" className="btn small" disabled={statusBusy} onClick={() => refreshCameraStatus()}>{statusBusy ? "确认中…" : "再查一次"}</button>
+                <h2>注入结果验证</h2>
+                <button type="button" className="btn small" disabled={statusBusy} onClick={() => refreshCameraStatus()}>{statusBusy ? "查询中…" : "重新查询"}</button>
               </div>
               {cam ? (
                 <>
                   <div className={`big-status ${cam.connected && cam.plugin === "running" ? "ok" : !cam.connected ? "bad" : "idle"}`}>
                     {summaryPluginText}
-                    {cam.connected && cam.plugin === "running" ? " — 拓展菜单已经可以用了" : ""}
+                    {cam.connected && cam.plugin === "running" ? "，功能可用" : ""}
                   </div>
                   <div className="hook-grid">
                     {camHookEntries.map(([key, info]) => {
@@ -840,13 +840,13 @@ export default function App() {
                   </div>
                   <p className="muted" style={{ marginTop: 12 }}>
                     {lut
-                      ? `滤镜模块${lut.fl4_loaded ? "已加载" : "还没加载"}${lut.packs !== undefined && lut.packs !== null ? `，相机里有 ${lut.packs} 个滤镜包` : ""}。`
-                      : "滤镜状态还没查，去「状态与更新」页可以看详情。"}
+                      ? `滤镜模块${lut.fl4_loaded ? "已加载" : "未加载"}${lut.packs !== undefined && lut.packs !== null ? `，相机内共有 ${lut.packs} 个滤镜包` : ""}。`
+                      : "滤镜状态尚未查询，可前往「状态与更新」页查看详情。"}
                   </p>
                 </>
               ) : (
                 <p className="muted" style={{ lineHeight: 1.7 }}>
-                  还没查过相机状态。注入成功后这里会自动显示结果；也可以现在点「再查一次」，先看看相机里装没装插件（第一次查询约 1–2 分钟，请保持数据线连接、不要动相机）。
+                  尚未查询相机状态。注入成功后，此处将自动显示验证结果；也可点击「重新查询」立即确认插件状态（首次查询约需 1–2 分钟，请保持数据线连接，勿操作相机）。
                 </p>
               )}
             </section>
@@ -854,11 +854,11 @@ export default function App() {
             <details className="card panel advanced">
               <summary>高级操作（恢复驱动 / 卸载插件）</summary>
               <div className="actions" style={{ marginTop: 12 }}>
-                <button type="button" className="btn" disabled={running} onClick={() => run("restore_driver", "恢复驱动", { confirmText: "将卸载临时驱动并恢复 Windows 原生 USBSTOR。继续吗？" })}>恢复驱动</button>
-                <button type="button" className="btn" disabled={running} onClick={() => run("quit_plugin", "卸载插件", { confirmText: "将安全卸载相机内的拓展插件（相机不重启）。继续吗？" })}>卸载插件</button>
+                <button type="button" className="btn" disabled={running} onClick={() => run("restore_driver", "恢复驱动", { confirmText: "即将卸载临时驱动并恢复 Windows 原生 USBSTOR 驱动。是否继续？" })}>恢复驱动</button>
+                <button type="button" className="btn" disabled={running} onClick={() => run("quit_plugin", "卸载插件", { confirmText: "即将安全卸载相机内存中的拓展插件（无需重启相机）。是否继续？" })}>卸载插件</button>
               </div>
               <p className="muted">
-                注入完成后临时驱动会保持连接，方便随时查状态；全部弄完后点「恢复驱动」，电脑就换回原厂驱动、能正常当存储卡用了。「卸载插件」只把拓展菜单从相机内存里卸掉，相机不用重启。
+                注入完成后将保留临时驱动，以便随时查询状态。全部操作完成后点击「恢复驱动」，系统将切换回原厂驱动，相机可正常作为存储设备使用。「卸载插件」仅卸载相机内存中的拓展插件，无需重启相机。
               </p>
             </details>
           </>
@@ -868,29 +868,29 @@ export default function App() {
           <>
             <section className="card panel">
               <div className="panel-head">
-                <h2>相机里的滤镜现在能不能用</h2>
+                <h2>滤镜功能状态</h2>
                 <button type="button" className="btn small" disabled={statusBusy} onClick={() => refreshLutStatus()}>{statusBusy ? "查询中…" : "刷新状态"}</button>
               </div>
               <p className="muted" style={{ margin: 0, lineHeight: 1.7 }}>
                 {!lut
-                  ? "还没查过。点「刷新状态」看看滤镜模块加载了没有、包有几个（会自动临时连接相机查一次，约 1–2 分钟，别动数据线）。"
-                  : `滤镜模块${lut.fl4_loaded ? "已加载" : "还没加载"} · 相机里有 ${lut.packs ?? "—"} 个滤镜包 · 当前套的是${lut.selected ? `编号 ${lut.selected}` : "原样出片（没套具体风格）"}。`}
+                  ? "尚未查询。点击「刷新状态」可查看滤镜模块加载情况及滤镜包数量（程序将自动临时连接相机完成查询，约需 1–2 分钟，请勿断开数据线）。"
+                  : `滤镜模块${lut.fl4_loaded ? "已加载" : "未加载"}，相机内共有 ${lut.packs ?? "—"} 个滤镜包，当前套用${lut.selected ? `编号 ${lut.selected}` : "未套用具体风格（原样输出）"}。`}
               </p>
             </section>
 
             <section className="card panel">
               <div className="panel-head">
-                <h2>把 `.cube` 滤镜批量打包给相机（整包转换）</h2>
+                <h2>批量转换（整包打包）</h2>
                 <button className="btn" disabled={lutBusy} onClick={scanLut}>重新扫描 lut_cubes/</button>
               </div>
               <p className="muted">
-                先把 `.cube` 文件放进仓库的 `lut_cubes/` 文件夹（也可以按 `std/`、`slog2/`、`slog3/`、`hlg/` 建子目录分类），
-                再点下面的转换。转换需要电脑装有 `numpy`（缺失时日志会提示安装命令）。
+                请先将 `.cube` 文件放入仓库的 `lut_cubes/` 文件夹（可按 `std/`、`slog2/`、`slog3/`、`hlg/` 建立子目录分类），
+                再执行转换。转换需要电脑已安装 `numpy` 组件（缺失时日志将提示安装命令）。
               </p>
               {cubes === null ? (
                 <p className="muted">尚未扫描到文件。</p>
               ) : cubes.length === 0 ? (
-                <p className="muted">`lut_cubes/` 里还没有 `.cube` 文件 — 放好后点「重新扫描」。</p>
+                <p className="muted">`lut_cubes/` 里尚未有 `.cube` 文件 — 放好后点击「重新扫描」。</p>
               ) : (
                 <ul className="env-list cube-list">
                   {cubes.map((c) => (
@@ -907,7 +907,7 @@ export default function App() {
                   打包全部生成 custom-cubes.zplook
                 </button>
                 <button className="btn ghost" disabled={lutBusy} onClick={() => convertLut("builtin")}>
-                  重新生成内置 Log/HLG 还原包到 build/
+                  重新生成内置 Log/HLG 还原包
                 </button>
               </div>
             </section>
@@ -964,10 +964,10 @@ export default function App() {
               <div className={`result-box ${lutResult.error ? "err" : "ok"}`}>
                 {lutResult.error ? (
                   <>
-                    <div>转换没成功：{lutResult.failure?.title ?? lutResult.error}（具体原因和解决办法在上方红色卡片里）</div>
+                    <div>转换失败：{lutResult.failure?.title ?? lutResult.error}（详细原因及处理建议见上方提示卡）</div>
                   </>
                 ) : `完成：${lutResult.output_path}（${fmtSize(lutResult.output_size)}）`}
-                {!lutResult.error && <div className="muted">接下来把生成的文件拷到 SD 卡 `/LUT/`，在相机菜单里点「刷新SD卡LUT包 → 切换 LUT 包」即可使用。</div>}
+                {!lutResult.error && <div className="muted">请将生成的文件复制到 SD 卡的 `/LUT/` 目录，并在相机菜单中执行「刷新SD卡LUT包 → 切换 LUT 包」。</div>}
               </div>
             )}
           </>
@@ -976,7 +976,7 @@ export default function App() {
         {view === "sfx" && (
           <>
             <section className="card panel">
-              <div className="panel-head"><h2>选择声音文件（MP3 / WAV 都可以）</h2></div>
+              <div className="panel-head"><h2>选择音频文件（支持 MP3 / WAV）</h2></div>
               <div className="field-row">
                 <input className="input grow" readOnly placeholder="尚未选择音频文件" value={sfxPath} />
                 <button className="btn" disabled={sfxBusy} onClick={pickAudio}>选择 MP3 / WAV</button>
@@ -992,8 +992,8 @@ export default function App() {
                 </div>
               )}
               <p className="muted">
-                WAV 输入直接在程序内部处理；MP3 需要电脑上能找到 FFmpeg（找不到时会提示）。输出固定为相机支持的格式：
-                24 kHz、单声道、16-bit WAV，快门音建议 0.65 秒以内（最长别超过约 1.3 秒，超了相机端会自动截断）。
+                WAV 文件由程序内部直接处理；MP3 文件需要电脑上安装有 FFmpeg（未找到时将提示）。输出格式固定为相机支持的规格：
+                24 kHz、单声道、16-bit WAV。快门音建议时长在 0.65 秒以内，最长约 1.3 秒，超出部分将在相机端自动截断。
               </p>
             </section>
 
@@ -1030,7 +1030,7 @@ export default function App() {
               </div>
               <div className="actions" style={{ marginTop: 16, marginBottom: 0 }}>
                 <button className="btn primary" disabled={sfxBusy || !sfxPath} onClick={convertSfx}>
-                  {sfxBusy ? "转换中…" : "转换成相机支持的 WAV"}
+                  {sfxBusy ? "转换中…" : "转换为相机支持的 WAV"}
                 </button>
               </div>
             </section>
@@ -1039,7 +1039,7 @@ export default function App() {
               <div className={`result-box ${sfxResult.error ? "err" : "ok"}`}>
                 {sfxResult.error ? (
                   <>
-                    <div>转换没成功：{sfxResult.failure?.title ?? sfxResult.error}（具体原因和解决办法在上方红色卡片里）</div>
+                    <div>转换失败：{sfxResult.failure?.title ?? sfxResult.error}（详细原因及处理建议见上方提示卡）</div>
                   </>
                 ) : (
                   <>
@@ -1049,7 +1049,7 @@ export default function App() {
                       时长 {sfxResult.output_duration_sec} 秒 · 文件大小 {fmtSize(sfxResult.output_size)}
                       {sfxResult.truncated ? " · 已按设置时长裁剪" : ""}
                     </div>
-                    <div className="muted">下一步：把这个 WAV 拷到存储卡根目录的 `SHUTTER_SFX/` 文件夹，在相机「快门音效设置」里刷新列表、选择并试听。</div>
+                    <div className="muted">请将该 WAV 文件复制到存储卡根目录的 `SHUTTER_SFX/` 文件夹，并在相机「快门音效设置」中刷新列表、选择并试听。</div>
                   </>
                 )}
               </div>
@@ -1069,7 +1069,7 @@ export default function App() {
                 <p>{camHero.desc}</p>
               </div>
               <p className="muted" style={{ marginTop: 10 }}>
-                查询时程序会自动临时连接相机：换上临时驱动 → 切到服务模式 → 读取状态 → 自动换回原厂驱动，第一次约 1–2 分钟（之后可能更快）。这期间请保持数据线连接、不要动相机；查完相机恢复普通存储模式属正常现象。
+                查询时程序将自动：加载临时驱动 → 进入服务模式 → 读取状态 → 恢复原厂驱动。首次查询约需 1–2 分钟（后续可能更快），期间请保持数据线连接，勿操作相机；查询结束后相机恢复普通存储模式为正常现象。
               </p>
               <section className="cards cards-4">
                 <div className="card stat">
@@ -1085,20 +1085,20 @@ export default function App() {
                 <div className="card stat">
                   <div className="card-label">主程序运行状态</div>
                   <div className="card-value small">{camPluginText}</div>
-                  <div className="card-note">{cam?.connected || !cam ? "拓展插件在相机里的情况" : "先把相机连上，再看这一项"}</div>
+                  <div className="card-note">{cam?.connected || !cam ? "拓展插件在相机内的运行情况" : "请先连接相机后查看此项"}</div>
                 </div>
                 <div className="card stat">
-                  <div className="card-label">卡上设置已读回</div>
+                  <div className="card-label">已读回的设置数量</div>
                   <div className="card-value small">{cam && typeof cam.config_applied === "number" ? `${cam.config_applied} 项` : "—"}</div>
-                  <div className="card-note">插件读到的相机设置数量</div>
+                  <div className="card-note">插件读回的相机设置项数量</div>
                 </div>
               </section>
               <div className="panel-head" style={{ marginTop: 16 }}>
                 <h2>各项功能清单</h2>
-                <span className="panel-note">绿勾「正常」= 这个功能已经就绪；灰色「未就绪」= 还没起来</span>
+                <span className="panel-note">标记「正常」表示功能已就绪；「未就绪」表示尚未生效</span>
               </div>
               {!cam ? (
-                <p className="muted">还没拿到数据。点上方「刷新相机状态」，这里就会逐项列出每项功能现在正不正常。</p>
+                <p className="muted">尚未获取数据。点击上方「刷新相机状态」后，此处将逐项显示各功能状态。</p>
               ) : (
                 <div className="hook-grid">
                   {camHookEntries.map(([key, info]) => {
@@ -1127,21 +1127,21 @@ export default function App() {
               </div>
               <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
                 {!lut
-                  ? "还没查过。点「刷新滤镜状态」，看看滤镜模块加载了没有、包有几个（会自动临时连接相机查一次，约 1–2 分钟，别动数据线）。"
-                  : `滤镜模块${lut.fl4_loaded ? "已加载" : "还没加载"}${lut.ready ? "，已经可以套滤镜" : "，还没准备好套滤镜（先确认插件已装好）"}。`}
+                  ? "尚未查询。点击「刷新滤镜状态」可查看滤镜模块加载情况及滤镜包数量（程序将自动临时连接相机完成查询，约需 1–2 分钟，请勿断开数据线）。"
+                  : `滤镜模块${lut.fl4_loaded ? "已加载" : "未加载"}${lut.ready ? "，现已可套用滤镜" : "，暂未就绪（请确认插件已安装）"}。`}
               </p>
               <ul className="status-list">
                 <li>
                   <span>滤镜模块</span>
-                  <span className="status-note"><span className={`badge ${lut?.fl4_loaded ? "ok" : "idle"}`}>{!lut ? "没查过" : lut.fl4_loaded ? "已加载" : "未加载"}</span></span>
+                  <span className="status-note"><span className={`badge ${lut?.fl4_loaded ? "ok" : "idle"}`}>{!lut ? "尚未查询" : lut.fl4_loaded ? "已加载" : "未加载"}</span></span>
                 </li>
                 <li>
                   <span>滤镜包数量</span>
                   <span className="status-note">{lut && lut.packs !== undefined && lut.packs !== null ? `${lut.packs} 个` : "—"}</span>
                 </li>
                 <li>
-                  <span>当前套的滤镜</span>
-                  <span className="status-note">{!lut ? "—" : lut.selected ? `编号 ${lut.selected}` : "没套，原样出片"}</span>
+                  <span>当前套用的滤镜</span>
+                  <span className="status-note">{!lut ? "—" : lut.selected ? `编号 ${lut.selected}` : "未套用（原样输出）"}</span>
                 </li>
                 {lutIndicators.map((it) => (
                   <li key={it.key}>
@@ -1166,17 +1166,17 @@ export default function App() {
               <div className={`hero-status ${!envItems ? "idle" : envCriticalOk ? "ok" : "bad"}`}>
                 <h2>
                   {!envItems
-                    ? "还没检查过环境"
+                    ? "尚未检查环境"
                     : envCriticalOk
-                      ? "环境没问题，可以进行真机注入"
-                      : "还缺东西，先处理下面标红的项目"}
+                      ? "环境正常，可以执行真机注入"
+                      : "组件缺失，请先处理标红项目"}
                 </h2>
                 <p>
                   {!envItems
-                    ? "点「重新检查环境」，逐项看看电脑里的必需部件是不是都齐了。"
+                    ? "点击「重新检查环境」，逐项确认电脑上的必备组件是否齐全。"
                     : envCriticalOk
-                      ? `关键的 ${envCritical.length} 项都就绪了，电脑这边已经准备好。把相机连好、确认电量充足，就可以去「一键注入」页点大按钮。`
-                      : "关键部件还没齐，直接注入可能会失败。下面标红、写着「需处理」的项目先补好，再重新检查一次。"}
+                      ? `关键组件共 ${envCritical.length} 项均已就绪。连接相机并确认电量充足后，即可前往「一键注入」页执行注入。`
+                      : "关键组件尚未齐备，直接注入可能失败。请先处理下方标红的「需处理」项目，再重新检查。"}
                 </p>
               </div>
               <div className="panel-head" style={{ marginTop: 16 }}>
@@ -1184,7 +1184,7 @@ export default function App() {
                 {envItems && <span className="panel-note">{envOkCount} / {envTotal} 项就绪</span>}
               </div>
               {!envItems ? (
-                <p className="muted">还没检查过。点上方「重新检查环境」就会逐项列出来。</p>
+                <p className="muted">尚未检查。点击上方「重新检查环境」将逐项显示检查结果。</p>
               ) : (
                 <ul className="status-list">
                   {envItems.map((item) => {
@@ -1208,7 +1208,7 @@ export default function App() {
 
             <section className="card panel">
               <div className="panel-head">
-                <h2>注入文件更新（从 GitHub 拉最新版）</h2>
+                <h2>注入文件更新（自 GitHub 获取最新版本）</h2>
                 <span className="row-actions">
                   <button type="button" className="btn small" disabled={updateBusy} onClick={() => checkUpdate(true)}>{updateBusy ? "处理中…" : "检查更新"}</button>
                   <button type="button" className="btn small primary" disabled={updateBusy || !updateAvailable} onClick={() => applyUpdate()}>下载更新</button>
@@ -1216,22 +1216,22 @@ export default function App() {
               </div>
               {!updateInfo ? (
                 <p className="muted" style={{ margin: 0, lineHeight: 1.7 }}>
-                  还没检查过。点「检查更新」，程序会去 GitHub 看注入文件（插件本体、滤镜模块、注入脚本）是不是最新版，不用重装整个应用。
+                  尚未检查。点击「检查更新」后，程序将访问 GitHub 比对注入文件（插件本体、滤镜核心模块、注入脚本）是否为最新版本，无需重新安装应用。
                 </p>
               ) : updateInfo.exit_code === 1 ? (
                 <p className="muted" style={{ margin: 0, lineHeight: 1.7 }}>
-                  上次检查没连上 GitHub（多半是网络问题）。点「检查更新」再试一次；暂时用不了新版也不影响当前版本注入。
+                  上次检查未能连接 GitHub（多为网络问题）。请点击「检查更新」重试；当前版本仍可正常注入，不受影响。
                 </p>
               ) : updateInfo.up_to_date ? (
                 <p className="muted" style={{ margin: 0, lineHeight: 1.7 }}>
-                  已经是最新版（GitHub 提交 {updateInfo.latest_sha}{updateInfo.latest_date ? `，${String(updateInfo.latest_date).slice(0, 10)}` : ""}）。
+                  当前已是最新版本（GitHub 提交 {updateInfo.latest_sha}{updateInfo.latest_date ? `，${String(updateInfo.latest_date).slice(0, 10)}` : ""}）。
                   {updateInfo.latest_message ? `最新提交说明：${updateInfo.latest_message}` : ""}
                 </p>
               ) : (
                 <>
                   <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
-                    有新版可以更新：{updateChanged.length} 个文件、共 {fmtSize(updateInfo.total_size)}（GitHub 提交 {updateInfo.latest_sha}）。
-                    点「下载更新」会先全部下载并校验、再统一替换，失败自动恢复旧版。
+                    发现可更新的版本：共 {updateChanged.length} 个文件、{fmtSize(updateInfo.total_size)}（GitHub 提交 {updateInfo.latest_sha}）。
+                    点击「下载更新」后将先完成全部下载与校验，再统一替换；失败时自动恢复旧版本。
                   </p>
                   <ul className="status-list">
                     {updateChanged.map((c: any) => (
@@ -1244,7 +1244,7 @@ export default function App() {
                 </>
               )}
               <p className="muted" style={{ marginBottom: 0, marginTop: 10 }}>
-                说明：更新只替换注入文件，应用界面保持不变；旧文件替换前会自动备份。之后如果改了界面功能，需要重新下载安装包覆盖安装。
+                说明：更新仅替换注入文件，应用界面保持不变；替换前旧文件将自动备份。若后续版本更新了界面功能，需重新下载安装包覆盖安装。
               </p>
             </section>
           </>

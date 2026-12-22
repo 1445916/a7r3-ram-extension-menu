@@ -247,73 +247,73 @@ def _detect_step(output: str) -> int | None:
 # Order matters: more specific patterns first.
 FAILURE_PATTERNS = [
     (r"urlopen error|HTTP Error|rate limit|WinError 10060|WinError 10054|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|检查更新失败|更新失败",
-     "连不上 GitHub，更新没下载成功",
-     "电脑现在访问不了 GitHub 下载最新注入文件，可能是网络不通或者访问太频繁被限流。",
-     "确认电脑能联网，过一会儿再点检查更新；如果一直不行，可以先用当前版本继续注入，不影响已装好的功能。"),
+     "无法连接 GitHub，更新下载失败",
+     "当前计算机无法访问 GitHub 以下载最新注入文件，可能是网络未连接或访问频率受限。",
+     "请确认计算机已连接互联网，稍后再次点击「检查更新」；若持续失败，可继续使用当前版本执行注入，已安装功能不受影响。"),
     (r"No module named ['\"]numpy|缺少 numpy",
-     "电脑还缺一个处理滤镜的部件",
-     "转换滤镜文件需要一个叫 numpy 的小部件，这台电脑上还没装好。",
-     "按日志里的提示把它装上（需要联网装一次），然后再点转换。"),
+     "缺少滤镜转换组件（numpy）",
+     "滤镜文件转换需要 numpy 组件，当前计算机尚未安装该组件。",
+     "请按照运行日志中的提示安装该组件（需联网安装一次），然后重新执行转换。"),
     (r"未检测到已连接的 Sony|No Sony device found|No devices found|未检测到.*相机|USB 总线上未发现 Sony",
-     "电脑这边没看到相机",
-     "程序在电脑上没有找到这台相机。",
-     "确认相机已开机、用直连数据线插好（不要经过扩展坞），USB 连接设为大容量存储，再重试。"),
+     "未检测到相机",
+     "程序未在计算机上检测到目标相机。",
+     "请确认相机已开机，并通过直连数据线连接（请勿使用扩展坞），且 USB 连接模式设为「大容量存储」，然后重试。"),
     (r"处于 MTP|MTP / PTP 模式|MTP mode|SonyMtpExtCmdDevice|是 MTP|为 MTP",
-     "相机现在不是「大容量存储」模式",
-     "相机只接受大容量存储这一种电脑连接方式，现在用的是另一种，程序连不上相机的服务模式。",
-     "在相机上打开 MENU → 设置 → USB连接，改成「大容量存储 (Mass Storage)」，再重试。"),
+     "相机 USB 模式不正确",
+     "相机仅支持「大容量存储」连接方式，当前使用的其他模式无法进入服务模式。",
+     "请在相机上打开 MENU → 设置 → USB连接，将其改为「大容量存储 (Mass Storage)」，然后重试。"),
     (r"No backend available|无法扫描 libusb 设备",
-     "电脑暂时联系不上相机",
-     "临时驱动还没绑好，或刚刚被恢复成原厂驱动，程序找不到和相机说话的方式。",
-     "保持相机开机、数据线别动，等几秒再点一次；如果刚点过「恢复驱动」，再点一次查询会自动重新绑好。"),
+     "暂时无法与相机通信",
+     "临时驱动尚未完成绑定，或刚被恢复为原厂驱动，程序无法建立通信通道。",
+     "请保持相机开机并勿断开数据线，等待数秒后重试；若刚执行过「恢复驱动」，再次查询时将自动重新绑定。"),
     (r"Access denied|Operation not supported or unimplemented",
-     "相机驱动不匹配，暂时打不开",
-     "设备现在用的是不适合这个工具的驱动打开方式，所以被拒绝了。",
-     "先点「恢复驱动」还原一次，再点「真机一键注入」重新来过（它会自动用对的临时驱动）。"),
+     "相机驱动不匹配",
+     "当前设备驱动的打开方式不适用于本工具，因此访问被拒绝。",
+     "请先点击「恢复驱动」还原驱动，再执行「真机一键注入」重新开始（程序将自动使用正确的临时驱动）。"),
     (r"绑定到 libusb0|安装临时.*驱动失败|wdi-simple.*失败|驱动安装.*失败|libusb0.*(fail|not detected|not bound|未检测)",
-     "临时驱动没装好",
-     "注入需要临时给相机换一个专用小驱动，这一步没成功，后面的流程就没法继续。",
-     "保持数据线连接别动，避开相机忙碌的时候再点重试；如果弹出权限确认，请点「允许」。"),
+     "临时驱动安装失败",
+     "注入需要临时为相机加载专用驱动，此步骤失败后无法继续后续流程。",
+     "请保持数据线连接，避开相机忙碌时段后重试；若出现权限确认对话框，请点击「允许」。"),
     (r"无法读取机身型号|机型校验未通过|unknown build",
-     "认不出这台相机",
-     "这个工具只支持 ILCE-7RM3 的 v3.10 系统，读不到型号或型号不对就不会继续，以免弄坏其他相机。",
-     "确认相机型号是 ILCE-7RM3、系统版本是 v3.10；如果不是这款机型，请不要继续尝试。"),
+     "无法识别相机型号",
+     "本工具仅支持 ILCE-7RM3 的 v3.10 固件。无法读取型号或型号不符时将终止操作，以避免对其他机型造成损害。",
+     "请确认相机型号为 ILCE-7RM3 且固件版本为 v3.10；若非该机型，请勿继续操作。"),
     (r"握手失败|authenticate|认证.*失败",
-     "和相机的握手没成功",
-     "电脑和相机互相确认身份的那一步失败了，通常是连接不稳定或相机正忙。",
-     "拔下数据线等几秒再插好，避开回放/菜单操作时重试；不行就换一个直连 USB 口。"),
+     "与相机身份认证失败",
+     "计算机与相机之间的身份认证失败，通常由连接不稳定或相机正处于忙碌状态引起。",
+     "请断开数据线，等待数秒后重新连接；避开回放或菜单操作时重试，必要时改用其他直连 USB 接口。"),
     (r"Timed out waiting for Service Mode|等待.*服务模式.*超时",
-     "等相机进入服务模式超时",
-     "相机没有在规定时间内切换到服务模式。",
-     "确认 USB 连接是「大容量存储」，保持连接别动相机的开关和菜单，再重试一次。"),
+     "进入服务模式超时",
+     "相机未在规定时间内切换到服务模式。",
+     "请确认 USB 连接模式为「大容量存储」，保持相机开机且勿操作其开关与菜单，然后重试。"),
     (r"Missing LUT_3D_SIZE|Invalid \.cube|Unsupported 1D|读不懂.*cube",
-     "这个 .cube 滤镜文件读不懂",
-     "它可能不是 3D LUT 文件，或者内容不完整。",
-     "换一个确认完好的 .cube 文件再试（必须是 3D LUT，不是调色预设截图之类）。"),
+     "无法解析该 .cube 滤镜文件",
+     "该文件可能不是有效的 3D LUT 文件，或内容不完整。",
+     "请更换确认完好的 .cube 文件后重试（须为 3D LUT 文件，而非调色预设或其他格式）。"),
     (r"FFmpeg.*not found|FFmpeg decode failed|需要 FFmpeg|未找到 FFmpeg",
-     "电脑还缺一个处理 MP3 的部件",
-     "MP3 需要一个叫 FFmpeg 的解码工具，电脑上暂时找不到它；WAV 文件则不需要。",
-     "先把音频转成 WAV 再导入，或者安装 FFmpeg 后重试。"),
+     "缺少音频解码组件（FFmpeg）",
+     "MP3 文件需要 FFmpeg 解码组件，当前计算机未找到该组件；WAV 文件则无需此组件。",
+     "请将音频转换为 WAV 后再导入，或安装 FFmpeg 后重试。"),
     (r"ELF|SHA-256.*不一致|指纹校验失败|MISMATCH|校验.*未通过|insmod.*失败",
-     "插件或滤镜文件校验没通过",
-     "随包的插件文件可能损坏或被替换了，程序出于安全不会继续用它。",
-     "重新安装一次这个应用（不要混用来源不明的插件文件），再重试。"),
+     "插件文件校验未通过",
+     "随附的插件文件可能已损坏或被替换，出于安全原因程序将拒绝继续使用。",
+     "请重新安装本应用（请勿混用来源不明的插件文件），然后重试。"),
     (r"dlopen|无法加载.*插件|部署失败|挂载失败",
-     "插件没能装进相机",
-     "插件文件已经发给相机，但在相机里加载失败了。",
-     "保持连接别动，点重试；仍然失败就把相机的数据线拔掉、关机拔电池重启一次，再重新注入。"),
+     "插件载入失败",
+     "插件文件已传输至相机，但在相机内载入失败。",
+     "请保持连接并点击重试；若仍失败，请断开数据线，关闭相机并取出电池重启，之后重新执行注入。"),
     (r"PermissionError|拒绝访问|Permission denied|需要管理员|管理员权限",
-     "权限不够",
-     "这一步需要管理员权限才能完成换驱动之类的操作。",
-     "请允许弹出的权限确认（点「是」）；如果没弹窗，右键以管理员身份运行本应用再试。"),
+     "权限不足",
+     "此步骤需要管理员权限方可完成，例如更换驱动等操作。",
+     "请在权限确认对话框中点击「是」；若未弹出对话框，请右键以管理员身份运行本应用后重试。"),
     (r"USB.*断开|设备已断开|Broken pipe|bulk.*timeout|传输超时|IOError|USBError",
-     "中途和相机断开了",
-     "传输到一半连接断了，通常是数据线松动、走了扩展坞或相机没电。",
-     "换用直连数据线、确认电量充足，操作过程中不要动数据线，然后重试。"),
+     "与相机连接中断",
+     "传输过程中连接中断，通常由数据线松动、使用扩展坞或相机电量不足引起。",
+     "请改用直连数据线，确认电量充足，操作过程中勿移动数据线，然后重试。"),
     (r"start offset.*beyond|起始.*超过|音频.*太短|segment is too short",
-     "要用的那段声音不存在或太短",
-     "你设置的开始时间已经超过了音频的长度，或者剩下的内容太短。",
-     "把「从第几秒开始」改小一点再试。"),
+     "所选音频片段不存在或过短",
+     "设置的起始时间已超过音频长度，或剩余片段过短。",
+     "请减小「从第几秒开始」的设置后重试。"),
 ]
 
 
@@ -323,9 +323,9 @@ def explain_failure(output: str) -> dict:
         if re.search(pattern, text, flags=re.IGNORECASE):
             return {"title": title, "reason": reason, "suggestion": suggestion,
                     "step": _detect_step(text)}
-    return {"title": "这一步没成功",
-            "reason": "具体原因在下方运行日志里，通常和连接、驱动或相机状态有关。",
-            "suggestion": "保持相机开机、数据线别动，点重试一次；还不行就把日志发给开发者帮忙看。",
+    return {"title": "操作未成功",
+            "reason": "具体原因见下方运行日志，通常与连接、驱动或相机状态有关。",
+            "suggestion": "请保持相机开机并勿断开数据线后重试；仍失败时，请将日志提供给开发者排查。",
             "step": _detect_step(text)}
 
 
@@ -559,8 +559,8 @@ class Sidecar:
                 reset_ts = int(headers.get("X-RateLimit-Reset") or 0)
                 if reset_ts:
                     mins = max(1, int((reset_ts - time.time()) / 60) + 1)
-                    return (f"{prefix}：从 GitHub 下载次数太多被限流了，"
-                            f"约 {mins} 分钟后再试（限流期间不影响用当前版本注入）。")
+                    return (f"{prefix}：GitHub 接口访问频率受限，"
+                            f"请于约 {mins} 分钟后重试（期间仍可使用当前版本注入）。")
             except Exception:
                 pass
         return f"{prefix}：{exc}"
@@ -595,7 +595,14 @@ class Sidecar:
             log(text)
             return {"exit_code": 1, "output_tail": text, "failure": explain_failure(text)}
         try:
-            plan = self._update_plan(force=True)
+            # Prefer the cached plan: if it says everything is current, no
+            # network request is needed at all (avoids burning quota).
+            plan = self._update_plan(force=False)
+            if plan["changed"]:
+                try:
+                    plan = self._update_plan(force=True)
+                except Exception:
+                    pass  # keep the cached plan; its pinned sha/blob shas stay valid
         except Exception as exc:
             text = self._update_error_text("下载更新失败", exc)
             log(text)
@@ -628,7 +635,7 @@ class Sidecar:
                 staged.append((rel, hashlib.sha256(data).hexdigest()))
                 log(f"[更新] 已下载并校验 {rel}（{len(data):,} 字节）")
         except Exception as exc:
-            text = f"更新失败（还没替换任何文件，旧版本完好）：{exc}"
+            text = f"更新失败（尚未替换任何文件，原版本保持不变）：{exc}"
             log(text)
             return {"exit_code": 1, "output_tail": text,
                     "failure": explain_failure(text), "updated": []}
