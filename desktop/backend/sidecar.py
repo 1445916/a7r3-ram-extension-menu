@@ -25,9 +25,31 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import wave
 
 EXPECTED_SO_SHA256 = "c5ec0278edc3a73cd442a5e92f3e99ed19fec914869769ce77c84c2443a66567"
+
+# Built-in updater: injection payloads + runtime tool scripts synced from GitHub.
+UPDATE_REPO = "Kevin2651486613/a7r3-ram-extension-menu"
+UPDATE_BRANCH = "main"
+
+
+def _update_wanted(path: str) -> bool:
+    """Files the built-in updater may sync from GitHub: injection payloads
+    in prebuilt/ and the runtime Python tools the frozen sidecar executes
+    from disk (script dispatch + imports). Everything else is untouched."""
+    if path.startswith("prebuilt/"):
+        return True
+    if path.startswith("tools/") and path.endswith(".py"):
+        return True
+    if path in ("tools/a7r3_hw_cal.json", "tools/win_driver/wdi-simple.exe"):
+        return True
+    if "/" not in path and path.endswith(".bat"):
+        return True
+    return False
 DEMO_STEPS = [
     "Request admin rights & install missing Python packages",
     "Verify bundled prebuilt plugin",
@@ -224,6 +246,10 @@ def _detect_step(output: str) -> int | None:
 # (regex, title, reason, suggestion) — plain-language failure explanations.
 # Order matters: more specific patterns first.
 FAILURE_PATTERNS = [
+    (r"urlopen error|HTTP Error|rate limit|WinError 10060|WinError 10054|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|检查更新失败|更新失败",
+     "连不上 GitHub，更新没下载成功",
+     "电脑现在访问不了 GitHub 下载最新注入文件，可能是网络不通或者访问太频繁被限流。",
+     "确认电脑能联网，过一会儿再点检查更新；如果一直不行，可以先用当前版本继续注入，不影响已装好的功能。"),
     (r"No module named ['\"]numpy|缺少 numpy",
      "电脑还缺一个处理滤镜的部件",
      "转换滤镜文件需要一个叫 numpy 的小部件，这台电脑上还没装好。",
@@ -325,6 +351,7 @@ def parse_lut_output(text: str) -> dict:
 class Sidecar:
     def __init__(self, root: pathlib.Path):
         self.root = root.resolve()
+        self._update_cache = None  # (monotonic_ts, result_dict) for update_check
 
     # ---------- helpers ----------
     def run_streaming_collect(self, argv, timeout=1800):
@@ -389,8 +416,16 @@ class Sidecar:
         so = prebuilt / "demo_native_tab7_ram.so"
         if so.exists():
             digest = hashlib.sha256(so.read_bytes()).hexdigest()
-            add("Prebuilt plugin .so", digest == EXPECTED_SO_SHA256,
-                f"{so.stat().st_size:,} bytes, sha256 {digest[:12]}…")
+            if digest == EXPECTED_SO_SHA256:
+                add("Prebuilt plugin .so", True,
+                    f"{so.stat().st_size:,} bytes, sha256 {digest[:12]}…")
+            elif (self._load_update_state().get("files") or {}).get(
+                    "prebuilt/demo_native_tab7_ram.so") == digest:
+                add("Prebuilt plugin .so", True,
+                    f"已通过内置更新到最新版，{so.stat().st_size:,} bytes, sha256 {digest[:12]}…")
+            else:
+                add("Prebuilt plugin .so", False,
+                    f"{so.stat().st_size:,} bytes, sha256 {digest[:12]}…（与随包版本不一致）")
         else:
             add("Prebuilt plugin .so", False, "missing: prebuilt/demo_native_tab7_ram.so")
         for rel, label in [
@@ -414,6 +449,230 @@ class Sidecar:
                 "importable" if found else f"pip install {pip}")
         return {"items": items, "python": sys.version.split()[0],
                 "executable": sys.executable}
+
+    # ---------- built-in updater (GitHub) ----------
+    def _update_state_path(self):
+        return self.root / "update-state.json"
+
+    def _load_update_state(self):
+        try:
+            return json.loads(self._update_state_path().read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _git_blob_sha(data: bytes, rel: str = "") -> str:
+        # Git stores text files with LF; Windows checkouts may use CRLF, so
+        # normalize line endings for text files before hashing.
+        if rel.lower().endswith((".py", ".bat", ".txt", ".md", ".json", ".c", ".h")):
+            data = data.replace(b"\r\n", b"\n")
+        return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+
+    @staticmethod
+    def _gh_json(url: str, etag=None):
+        """GET a GitHub API JSON URL. Returns (data, etag); data is None on
+        HTTP 304 (not modified — does not consume rate-limit quota)."""
+        headers = {
+            "User-Agent": "a7r3-desktop-updater",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if etag:
+            headers["If-None-Match"] = etag
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8")), resp.headers.get("ETag")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 304:
+                return None, etag
+            raise
+
+    def _plan_from_entries(self, sha, date, message, entries):
+        changed = []
+        for rel in sorted(p for p in entries if _update_wanted(p)):
+            entry = entries[rel]
+            target = self.root / rel
+            local_sha = self._git_blob_sha(target.read_bytes(), rel) if target.is_file() else None
+            if local_sha != entry.get("sha"):
+                changed.append({"path": rel, "size": entry.get("size", 0),
+                                "blob_sha": entry.get("sha")})
+        return {"sha": sha, "short": sha[:7], "date": date,
+                "message": message, "changed": changed}
+
+    def _update_plan(self, force=False):
+        # GitHub's unauthenticated API allows 60 requests/hour/IP, so cache
+        # the upstream tree for an hour (on disk, across launches) and use
+        # ETag conditional requests afterwards (304s are quota-free).
+        api = "https://api.github.com"
+        state = self._load_update_state()
+        cache = state.get("check_cache") or {}
+        now = time.time()
+        cached_entries = None
+        if cache.get("entries") and cache.get("sha"):
+            cached_entries = {p: {"sha": v[0], "size": v[1]}
+                              for p, v in cache["entries"].items()}
+            if not force and now - cache.get("checked_at_ts", 0) < 3600:
+                return self._plan_from_entries(
+                    cache["sha"], cache.get("date", ""), cache.get("message", ""),
+                    cached_entries)
+        commit, commits_etag = self._gh_json(
+            f"{api}/repos/{UPDATE_REPO}/commits/{UPDATE_BRANCH}",
+            cache.get("commits_etag"))
+        if commit is None:  # 304: upstream head unchanged
+            sha = cache["sha"]
+            date = cache.get("date", "")
+            message = cache.get("message", "")
+        else:
+            sha = commit.get("sha") or ""
+            cinfo = commit.get("commit") or {}
+            date = (cinfo.get("committer") or {}).get("date") or ""
+            message = ((cinfo.get("message") or "").splitlines() or [""])[0]
+        tree, tree_etag = self._gh_json(
+            f"{api}/repos/{UPDATE_REPO}/git/trees/{sha}?recursive=1",
+            cache.get("tree_etag") if sha == cache.get("sha") else None)
+        if tree is None:  # 304: tree unchanged
+            entries = cached_entries or {}
+        else:
+            entries = {e.get("path"): {"sha": e.get("sha"), "size": e.get("size", 0)}
+                       for e in tree.get("tree", []) if e.get("type") == "blob"}
+        try:
+            state["check_cache"] = {
+                "checked_at_ts": now,
+                "commits_etag": commits_etag or cache.get("commits_etag"),
+                "tree_etag": tree_etag or cache.get("tree_etag"),
+                "sha": sha, "date": date, "message": message,
+                "entries": {p: [v["sha"], v["size"]] for p, v in entries.items()
+                            if _update_wanted(p)},
+            }
+            self._update_state_path().write_text(
+                json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+        return self._plan_from_entries(sha, date, message, entries)
+
+    @staticmethod
+    def _update_error_text(prefix: str, exc: Exception) -> str:
+        headers = getattr(exc, "headers", None) or getattr(exc, "hdrs", None)
+        if headers is not None:
+            try:
+                reset_ts = int(headers.get("X-RateLimit-Reset") or 0)
+                if reset_ts:
+                    mins = max(1, int((reset_ts - time.time()) / 60) + 1)
+                    return (f"{prefix}：从 GitHub 下载次数太多被限流了，"
+                            f"约 {mins} 分钟后再试（限流期间不影响用当前版本注入）。")
+            except Exception:
+                pass
+        return f"{prefix}：{exc}"
+
+    def m_update_check(self, params):
+        # GitHub unauthenticated API allows 60 requests/hour/IP; cache 5 min.
+        if not params.get("force") and self._update_cache is not None:
+            ts, cached = self._update_cache
+            if time.monotonic() - ts < 300:
+                return cached
+        try:
+            plan = self._update_plan(force=bool(params.get("force")))
+        except Exception as exc:
+            text = self._update_error_text("检查更新失败", exc)
+            log(text)
+            return {"exit_code": 1, "output_tail": text, "failure": explain_failure(text)}
+        if plan["changed"]:
+            log(f"[更新] GitHub 最新提交 {plan['short']}，有 {len(plan['changed'])} 个注入文件可以更新")
+        else:
+            log(f"[更新] 注入文件已经是最新版（GitHub 提交 {plan['short']}）")
+        result = {"exit_code": 0, "up_to_date": not plan["changed"],
+                  "latest_sha": plan["short"], "latest_date": plan["date"],
+                  "latest_message": plan["message"],
+                  "changed": [{"path": c["path"], "size": c["size"]} for c in plan["changed"]],
+                  "total_size": sum(c["size"] for c in plan["changed"])}
+        self._update_cache = (time.monotonic(), result)
+        return result
+
+    def m_update_apply(self, params):
+        if os.environ.get("A7R3_DISABLE_UPDATE"):
+            text = "更新失败：开发环境已禁用内置更新（A7R3_DISABLE_UPDATE）"
+            log(text)
+            return {"exit_code": 1, "output_tail": text, "failure": explain_failure(text)}
+        try:
+            plan = self._update_plan(force=True)
+        except Exception as exc:
+            text = self._update_error_text("下载更新失败", exc)
+            log(text)
+            return {"exit_code": 1, "output_tail": text, "failure": explain_failure(text)}
+        if not plan["changed"]:
+            return {"exit_code": 0, "up_to_date": True, "updated": [],
+                    "latest_sha": plan["short"], "latest_date": plan["date"]}
+        import datetime as _dt
+        stamp = _dt.datetime.now().strftime("%Y%m%d%H%M%S")
+        staging_root = self.root / ".update-staging" / stamp
+        backup_root = self.root / ".update-backup" / stamp
+        # Phase 1: download and verify everything before touching live files,
+        # so a network failure leaves the installed version untouched.
+        staged = []
+        try:
+            for item in plan["changed"]:
+                rel = item["path"]
+                url = ("https://raw.githubusercontent.com/" + UPDATE_REPO + "/" +
+                       plan["sha"] + "/" + urllib.parse.quote(rel))
+                log(f"[更新] 下载 {rel} …")
+                req = urllib.request.Request(
+                    url, headers={"User-Agent": "a7r3-desktop-updater"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = resp.read()
+                if self._git_blob_sha(data, rel) != item["blob_sha"]:
+                    raise RuntimeError(f"下载文件校验不通过：{rel}")
+                stage_path = staging_root / rel
+                stage_path.parent.mkdir(parents=True, exist_ok=True)
+                stage_path.write_bytes(data)
+                staged.append((rel, hashlib.sha256(data).hexdigest()))
+                log(f"[更新] 已下载并校验 {rel}（{len(data):,} 字节）")
+        except Exception as exc:
+            text = f"更新失败（还没替换任何文件，旧版本完好）：{exc}"
+            log(text)
+            return {"exit_code": 1, "output_tail": text,
+                    "failure": explain_failure(text), "updated": []}
+        # Phase 2: backup live files, then replace; roll back on any failure.
+        applied = []
+        try:
+            for rel, _digest in staged:
+                target = self.root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.is_file():
+                    bak = backup_root / rel
+                    bak.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, bak)
+                os.replace(staging_root / rel, target)
+                applied.append(rel)
+                log(f"[更新] 已替换 {rel}")
+        except Exception as exc:
+            log(f"[更新] 替换中断，正在恢复旧文件：{exc}")
+            for rel in applied:
+                bak = backup_root / rel
+                if bak.is_file():
+                    try:
+                        shutil.copy2(bak, self.root / rel)
+                        log(f"[更新] 已恢复 {rel}")
+                    except Exception as rb_exc:
+                        log(f"[更新] 恢复 {rel} 失败：{rb_exc}")
+            text = f"更新失败：{exc}"
+            return {"exit_code": 1, "output_tail": text,
+                    "failure": explain_failure(text), "updated": applied}
+        digests = {rel: digest for rel, digest in staged}
+        prev_files = dict(self._load_update_state().get("files") or {})
+        prev_files.update(digests)
+        state = {"upstream_sha": plan["sha"], "upstream_date": plan["date"],
+                 "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
+                 "files": prev_files}
+        try:
+            self._update_state_path().write_text(
+                json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception as exc:
+            log(f"[更新] 记录更新状态失败：{exc}")
+        self._update_cache = None
+        log(f"[更新] 全部完成，共更新 {len(applied)} 个文件（GitHub 提交 {plan['short']}）")
+        return {"exit_code": 0, "up_to_date": False, "updated": applied,
+                "latest_sha": plan["short"], "latest_date": plan["date"]}
 
     def m_demo(self, params):
         """Simulated one-click flow: exercises the progress/event channel
@@ -697,6 +956,8 @@ class Sidecar:
             "lut_stat": self.m_lut_stat,
             "restore_driver": self.m_restore_driver,
             "quit_plugin": self.m_quit_plugin,
+            "update_check": self.m_update_check,
+            "update_apply": self.m_update_apply,
         }
         fn = table.get(method)
         if fn is None:
@@ -763,7 +1024,8 @@ def main():
     sidecar = Sidecar(pathlib.Path(args.root))
     emit("ready", {"methods": ["ping", "check_env", "demo", "lut_scan", "lut_convert",
                                 "sfx_probe", "sfx_convert", "one_click",
-                                "status", "lut_stat", "restore_driver", "quit_plugin"]})
+                                "status", "lut_stat", "restore_driver", "quit_plugin",
+                                "update_check", "update_apply"]})
     for line in sys.stdin:
         line = line.strip()
         if not line:

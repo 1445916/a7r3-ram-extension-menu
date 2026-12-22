@@ -97,6 +97,14 @@ async function browserCall(method: string, _params: any): Promise<any> {
   if (method === "lut_stat") {
     return { exit_code: 0, parsed: { fl4_loaded: true, ready: true, abi: 2, packs: 9, selected: 0, indicators: { bulb14: 1, a43: 0, vid: 1, st: 0 } } };
   }
+  if (method === "update_check") {
+    return { exit_code: 0, up_to_date: true, latest_sha: "预览", latest_date: "",
+      latest_message: "浏览器预览模式：注入文件版本以桌面应用为准", changed: [], total_size: 0 };
+  }
+  if (method === "update_apply") {
+    emit({ event: "log", data: { line: "[预览] 浏览器模式不下载更新，桌面应用中会从 GitHub 拉取最新注入文件。" } });
+    return { exit_code: 0, up_to_date: true, updated: [], latest_sha: "预览" };
+  }
   if (method === "one_click" || method === "restore_driver") {
     emit({ event: "log", data: { line: "浏览器预览模式无法执行真机注入，请使用桌面应用版本。" } });
     return { exit_code: -1, preview: true };
