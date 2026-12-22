@@ -641,11 +641,28 @@ static void try_hook_fn(void)
 static int setting_view_valid(const uint8_t **out_vp)
 {
     const void *v = g_cur_setting_view;
-    if (!v || !a7r3_pm_readable(v, 0x148u))
+    if (!g_vu2_base || !v || !a7r3_pm_readable(v, 0x148u))
         return 0;
     if (*(const unsigned long *)v != (g_vu2_base + VU2_VIEW_SETTING_VPTR))
         return 0;
-    *out_vp = (const uint8_t *)v;
+    if (*(const int *)((const uint8_t *)v + 0x04u) == 0)
+        return 0;
+    if (out_vp)
+        *out_vp = (const uint8_t *)v;
+    return 1;
+}
+
+static int wb_view_valid(const uint8_t **out_wb)
+{
+    const void *v = g_cur_wb_view;
+    if (!g_wb_hooked || !g_vu7_base || !v || !a7r3_pm_readable(v, 0x1a0u))
+        return 0;
+    if (*(const unsigned long *)v != (g_vu7_base + VU7_VIEW_WB_VPTR))
+        return 0;
+    if (*(const int *)((const uint8_t *)v + 0x04u) != 1)
+        return 0;
+    if (out_wb)
+        *out_wb = (const uint8_t *)v;
     return 1;
 }
 
@@ -941,16 +958,12 @@ static int handle_custom_grp_tap(int x, int y)
     return 0;
 }
 
-static int handle_wb_tap(int x, int y)
+static int handle_wb_tap(const uint8_t *wb, int x, int y)
 {
-    const uint8_t *wb = (const uint8_t *)g_cur_wb_view;
     const uint8_t *belt;
     int list_num, raw_pos, cur_pos, slot, delta, target, step;
 
-    if (!g_wb_hooked || !wb || !a7r3_pm_readable(wb, 0x1a0u))
-        return 0;
-    if (*(const unsigned long *)wb != (g_vu7_base + VU7_VIEW_WB_VPTR) ||
-        *(const int *)(wb + 0x04u) != 1)
+    if (!wb)
         return 0;
 
     belt = *(const uint8_t *const *)(wb + 0x194u);
@@ -1042,6 +1055,8 @@ static int handle_fn_tap(const uint8_t *fn, int x, int y)
 static void process_one_tap(int x, int y)
 {
     const uint8_t *vsm = NULL;
+    const uint8_t *wb = NULL;
+    const uint8_t *fn = NULL;
     int acted = 0;
     unsigned dbg = 0u;
 
@@ -1093,28 +1108,34 @@ static void process_one_tap(int x, int y)
         } else if (state == 6) {
             acted = handle_custom_grp_tap(x, y);
         }
-    } else if (g_wb_hooked && g_cur_wb_view) {
+    } else if (wb_view_valid(&wb)) {
         dbg = 0x02000000u;
         if (!caution_active()) {
-            const uint8_t *wb = (const uint8_t *)g_cur_wb_view;
-            if (is_bottom_right_back(x, y) &&
-                a7r3_pm_readable(wb, 0x1a0u) &&
-                *(const unsigned long *)wb == (g_vu7_base + VU7_VIEW_WB_VPTR) &&
-                *(const int *)(wb + 0x04u) == 1) {
+            if (is_bottom_right_back(x, y)) {
                 dbg |= 0x20000000u;
                 a7r3_input_send_key_click(A7R3_KEY_MENU, 20u);
                 acted = 1;
             } else {
-                acted = handle_wb_tap(x, y);
+                acted = handle_wb_tap(wb, x, y);
             }
+        } else {
+            dbg |= 0x80000000u;
         }
+    } else if (fn_view_valid(&fn)) {
+        dbg = 0x03000000u | (((unsigned)*(const int *)(fn + 0x360u) & 0xffu) << 16);
+        if (!caution_active())
+            acted = handle_fn_tap(fn, x, y);
+        else
+            dbg |= 0x80000000u;
     } else {
-        const uint8_t *fn = NULL;
-        if (fn_view_valid(&fn)) {
-            dbg = 0x03000000u | (((unsigned)*(const int *)(fn + 0x360u) & 0xffu) << 16);
-            if (!caution_active())
-                acted = handle_fn_tap(fn, x, y);
-        }
+        if (caution_active())
+            dbg |= 0x80000000u;
+        if (g_cur_setting_view)
+            dbg |= 0x00100000u;
+        if (g_cur_wb_view)
+            dbg |= 0x00200000u;
+        if (g_cur_fn_view)
+            dbg |= 0x00400000u;
     }
 
     dbg |= ((unsigned)acted & 0xffu);
@@ -1299,7 +1320,7 @@ int a7r3_menu_touch_take_stats(unsigned *out_taps, unsigned *out_actions)
 
 int a7r3_menu_touch_menu_open(void)
 {
-    return g_cur_setting_view != NULL;
+    return setting_view_valid(NULL);
 }
 
 int a7r3_menu_touch_fn_open(void)
@@ -1312,7 +1333,7 @@ int a7r3_menu_touch_fn_open(void)
 
 int a7r3_menu_touch_wb_open(void)
 {
-    return (g_wb_hooked && g_cur_wb_view != NULL) ? 1 : 0;
+    return wb_view_valid(NULL);
 }
 
 int a7r3_menu_touch_fn_belt_open(void)

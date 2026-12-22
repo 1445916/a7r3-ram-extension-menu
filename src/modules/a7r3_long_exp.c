@@ -117,6 +117,9 @@ static volatile int g_exp_state;
 static volatile int g_start_req;
 static volatile int g_cancel_req;
 static volatile int g_swallowed_s1_rel;
+/* External (focus-bracket) request: block the RTOS S2_ON handler with the
+ * kernel long-exp patch so a physical shutter full-press takes no photo. */
+static volatile int g_ext_s2_on_block;
 static volatile int g_self_stopping;
 static volatile unsigned g_trig_ms;
 static volatile unsigned g_exp_start_ms;
@@ -605,10 +608,14 @@ void a7r3_long_exp_tick(void)
         return;
 
     if (g_kmod_ready && g_exp_state == LEXP_ST_IDLE && !g_start_req && !g_self_stopping) {
-        int want = (g_vss_idx >= 0 && g_last_real_valid && g_last_real_num == SHUTTER_BULB_NUM &&
+        int want;
+        if (g_ext_s2_on_block)
+            want = (int)A7R3_LEXP_KCMD_BLOCK_ON;
+        else
+            want = (g_vss_idx >= 0 && g_last_real_valid && g_last_real_num == SHUTTER_BULB_NUM &&
                     (!g_cap_status || g_cap_status() == 0))
-            ? (int)A7R3_LEXP_KCMD_BLOCK_OFF
-            : (int)A7R3_LEXP_KCMD_OFF;
+                ? (int)A7R3_LEXP_KCMD_BLOCK_OFF
+                : (int)A7R3_LEXP_KCMD_OFF;
         if (want != g_kmod_mode) {
             if (lexp_kmod_cmd((unsigned)want) >= 0L) {
                 g_kmod_mode = want;
@@ -704,6 +711,35 @@ int a7r3_long_exp_is_ready(void)
     return g_installed ? 1 : 0;
 }
 
+void a7r3_long_exp_set_s2_on_block(int on)
+{
+    int want;
+
+    on = on ? 1 : 0;
+    if (g_ext_s2_on_block == on)
+        return;
+    g_ext_s2_on_block = on;
+    a7r3_dsb();
+    a7r3_log_hex("SDK_LEXP_EXTBLOCK=", (unsigned long)on);
+    if (!g_installed || !g_kmod_ready) {
+        a7r3_log_hex("SDK_LEXP_EXTBLOCK_NA=", 1UL);
+        return;
+    }
+    if (g_exp_state != LEXP_ST_IDLE || g_start_req || g_self_stopping)
+        return;
+    if (on)
+        want = (int)A7R3_LEXP_KCMD_BLOCK_ON;
+    else
+        want = (g_vss_idx >= 0 && g_last_real_valid && g_last_real_num == SHUTTER_BULB_NUM &&
+                (!g_cap_status || g_cap_status() == 0))
+            ? (int)A7R3_LEXP_KCMD_BLOCK_OFF
+            : (int)A7R3_LEXP_KCMD_OFF;
+    if (want != g_kmod_mode && lexp_kmod_cmd((unsigned)want) >= 0L) {
+        g_kmod_mode = want;
+        a7r3_log_hex("SDK_LEXP_KMODE=", (unsigned long)(unsigned)want);
+    }
+}
+
 int a7r3_long_exp_get_preset(void)
 {
     return g_preset;
@@ -726,6 +762,7 @@ void a7r3_long_exp_set_preset(int preset)
 void a7r3_long_exp_reset(void)
 {
     a7r3_long_exp_set_preset(A7R3_LEXP_OFF);
+    a7r3_long_exp_set_s2_on_block(0);
 }
 
 int a7r3_long_exp_get_active_sec(void)

@@ -14,7 +14,10 @@
 #define A7R3_PA_FLIP_B     0x23B16000UL /* 640x480 RGBA4444, linear row-major, top-down */
 
 /* libObj.so writable .got slot for ioctl (GPU present wait/submit cmds 0xc0048211/2) */
-#define A7R3_LIBOBJ_IOCTL_GOT 0x0121cad0UL
+#define A7R3_LIBOBJ_IOCTL_GOT     0x0121cad0UL
+/* libObj.so writable .got.plt slot for C_DataflowInfra_StdData_OSD::SetEntry_OsdImageSizeInfo
+ * (fires strictly 1:1 right before VDF scans out PA0 = flipA/flipB). */
+#define A7R3_LIBOBJ_SET_ENTRY_GOT 0x0121a504UL
 
 /* Convert logical top-down (x, y) into 8x8 Morton tiled bottom-up pixel index
  * used by A7R3's GPU render target (0x202E0200). */
@@ -111,5 +114,13 @@ unsigned a7r3_fb_last_ioctl_ms(void);
 #define A7R3_FB_BADGE_MAX_PIXELS (A7R3_FB_BADGE_MAX_W * A7R3_FB_BADGE_MAX_H)
 int  a7r3_fb_badge_set(int x, int y, int w, int h, const uint16_t *pix);
 void a7r3_fb_badge_hide(void);
+
+/* Dedicated 1:1 semi-transparent ghost preview slot (up to 640x480, zero extra copy).
+ * Caller must keep `pix` buffer alive until a7r3_fb_ghost_hide() finishes.
+ * Writes only into transparent (0) pixels using 32-bit pairs and 8-band partial repaints. */
+int  a7r3_fb_ghost_set(int x, int y, int w, int h, const uint16_t *pix);
+void a7r3_fb_ghost_hide(void);
+void a7r3_fb_ghost_pump(void);
+int  a7r3_fb_ghost_is_on(void);
 
 #endif /* A7R3_FB_HEADER_H */

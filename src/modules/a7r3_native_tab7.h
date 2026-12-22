@@ -17,5 +17,8 @@ int  a7r3_native_tab7_install(void);
 void a7r3_native_tab7_remove(void);
 int  a7r3_native_tab7_take_stats(unsigned *out_mlt_hits, unsigned *out_mgr_hits,
                                  unsigned *out_text_hits);
+/* Direct native setting access via the hooked CmnViewProcessDataMgr. */
+int  a7r3_native_tab7_get_native_value(int proc_id, int *out_val);
+int  a7r3_native_tab7_set_native_value(int proc_id, int val);
 
 #endif /* A7R3_NATIVE_TAB7_H */

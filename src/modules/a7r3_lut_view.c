@@ -517,7 +517,8 @@ static void render_and_present(void)
 
 static void open_panel(void)
 {
-    if (!g_ready || g_open || !a7r3_lut_is_ready() || a7r3_display_cal_is_view_open())
+    if (!g_ready || g_open || !a7r3_lut_is_ready() || a7r3_display_cal_is_view_open() ||
+        a7r3_fb_panel_is_active())
         return;
 
     save_lut_snapshot();
@@ -821,7 +822,8 @@ static int lutview_shortcut_cb(unsigned code, unsigned status)
         return 0;
     }
 
-    if (!a7r3_lut_is_ready() || a7r3_display_cal_is_view_open() || a7r3_menu_touch_menu_open())
+    if (!a7r3_lut_is_ready() || a7r3_display_cal_is_view_open() || a7r3_menu_touch_menu_open() ||
+        a7r3_fb_panel_is_active())
         return 0;
 
     if (!a7r3_input_match_shortcut(g_shortcut_mode, code))
@@ -931,7 +933,8 @@ int a7r3_lut_view_is_open(void)
 
 void a7r3_lut_view_request_open_from_menu(void)
 {
-    if (!g_ready || !a7r3_lut_is_ready() || g_open || a7r3_display_cal_is_view_open())
+    if (!g_ready || !a7r3_lut_is_ready() || g_open || a7r3_display_cal_is_view_open() ||
+        a7r3_fb_panel_is_active())
         return;
     a7r3_menu_exit_begin(&g_menu_exit);
 }

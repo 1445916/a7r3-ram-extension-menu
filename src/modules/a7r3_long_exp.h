@@ -22,4 +22,9 @@ void a7r3_long_exp_reset(void);
 int  a7r3_long_exp_get_active_sec(void);
 int  a7r3_long_exp_is_exposing(void);
 
+/* Focus-bracket helper: while non-zero, patch RTOS S2_ON (full-press handler)
+ * so a physical shutter press cannot start a capture; the input hook still
+ * sees the key event and focus bracket uses it as a start trigger. */
+void a7r3_long_exp_set_s2_on_block(int on);
+
 #endif /* A7R3_LONG_EXP_H */

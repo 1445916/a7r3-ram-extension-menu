@@ -144,6 +144,7 @@ static int pb_wave_touch_cb(int x, int y, int phase, unsigned ms)
         g_tp_grab = 0;
         return a7r3_lv_wave_handle_touch((unsigned)phase, x, y, ms);
     }
+    a7r3_lv_wave_clear_grab();
     if (!g_shown || g_mode == 0 || g_cover) {
         g_tp_grab = 0;
         return 0;
@@ -1379,7 +1380,7 @@ int a7r3_pb_wave_install(void)
 
     if (g_pb)
         return 0;
-    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY | A7R3_O_SYNC, 0);
+    fd = a7r3_open("/dev/mem", A7R3_O_RDONLY, 0);
     if (fd < 0) {
         a7r3_log_str("SDK_PBWAVE=NO_DEVMEM\n");
         return -1;

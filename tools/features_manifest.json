@@ -1,0 +1,329 @@
+{
+  "schema_version": 1,
+  "description": "Sony ILCE-7RM3 v3.10 pure-RAM extension feature manifest for customizable .so builds",
+  "core_sources": [
+    "src/core/a7r3_sys.c",
+    "src/core/a7r3_fb.c",
+    "src/core/a7r3_draw.c",
+    "src/core/a7r3_input.c",
+    "src/modules/a7r3_kmod.c",
+    "src/modules/a7r3_shutter_sfx.c",
+    "src/modules/a7r3_config.c",
+    "src/modules/a7r3_native_tab7.c",
+    "src/modules/a7r3_feature_stubs.c"
+  ],
+  "profiles": {
+    "full": [
+      "dual_hud", "pb_focus", "pb_wave", "lv_wave", "audio_pos", "disp_state",
+      "radial_menu", "ai_bridge", "menu_touch", "gesture", "frame_mask",
+      "lut", "bulb14", "aspect43", "staple_track", "wifi5g",
+      "focus_bracket", "video_mod", "display_cal", "long_exp",
+      "perf_fix", "rear_lcd60", "ev_dial", "double_exp"
+    ],
+    "photo": [
+      "dual_hud", "pb_focus", "pb_wave", "lv_wave", "disp_state",
+      "radial_menu", "menu_touch", "frame_mask", "lut", "bulb14",
+      "aspect43", "focus_bracket", "display_cal", "long_exp",
+      "ev_dial", "double_exp"
+    ],
+    "video": [
+      "pb_focus", "lv_wave", "audio_pos", "disp_state",
+      "radial_menu", "menu_touch", "frame_mask", "lut",
+      "video_mod", "display_cal", "rear_lcd60", "perf_fix"
+    ],
+    "lite": [
+      "pb_focus", "lv_wave", "disp_state", "menu_touch",
+      "radial_menu", "double_exp"
+    ]
+  },
+  "features": [
+    {
+      "id": "pb_focus",
+      "macro": "A7R3_FEAT_PB_FOCUS",
+      "name_zh": "回放焦点框 / 取景状态",
+      "category": "base",
+      "sources": ["src/modules/a7r3_pb_focus.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 540,
+      "description_zh": "回放画面叠加对焦点框，并向其它模块提供实时取景/回放状态判断"
+    },
+    {
+      "id": "menu_touch",
+      "macro": "A7R3_FEAT_MENU_TOUCH",
+      "name_zh": "原生菜单触摸控制",
+      "category": "base",
+      "sources": ["src/modules/a7r3_menu_touch.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 16,
+      "description_zh": "支持触摸操作原生菜单，并提供菜单开闭状态与自动退出状态机"
+    },
+    {
+      "id": "disp_state",
+      "macro": "A7R3_FEAT_DISP_STATE",
+      "name_zh": "DISP 左侧栏状态检测",
+      "category": "base",
+      "sources": ["src/modules/a7r3_disp_state.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 4,
+      "description_zh": "监测取景画面左侧竖栏显隐状态，供波形图自动避让"
+    },
+    {
+      "id": "dual_hud",
+      "macro": "A7R3_FEAT_DUAL_HUD",
+      "name_zh": "水平仪与直方图同显",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_dual_hud.c"],
+      "requires": ["pb_focus", "disp_state"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 64,
+      "description_zh": "在水平仪 DISP 页同时显示电子水平仪与直方图并自动排版"
+    },
+    {
+      "id": "pb_wave",
+      "macro": "A7R3_FEAT_PB_WAVE",
+      "name_zh": "回放示波器 / 伪色",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_pb_wave.c"],
+      "requires": ["pb_focus"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 820,
+      "description_zh": "回放模式显示亮度波形、RGB 分量、矢量图与伪色"
+    },
+    {
+      "id": "lv_wave",
+      "macro": "A7R3_FEAT_LV_WAVE",
+      "name_zh": "实时取景波形图 / 伪色",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_lv_wave.c"],
+      "requires": ["pb_focus", "menu_touch", "disp_state"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 1680,
+      "description_zh": "实时取景低延迟亮度波形图、RGB 分量、矢量图与伪色"
+    },
+    {
+      "id": "audio_pos",
+      "macro": "A7R3_FEAT_AUDIO_POS",
+      "name_zh": "音频电平条自动避让",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_audio_pos.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 8,
+      "description_zh": "波形图开启时自动挪动录音电平条避免遮挡"
+    },
+    {
+      "id": "frame_mask",
+      "macro": "A7R3_FEAT_FRAME_MASK",
+      "name_zh": "实时取景画幅遮罩 / 录影红框",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_frame_mask.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 16,
+      "description_zh": "纯内存实时取景画幅比例参考遮罩与录制红框提示"
+    },
+    {
+      "id": "gesture",
+      "macro": "A7R3_FEAT_GESTURE",
+      "name_zh": "屏幕手势控制",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_gesture.c"],
+      "requires": ["menu_touch", "pb_focus"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 12,
+      "description_zh": "支持多指/滑动手势操作原生菜单与快捷键"
+    },
+    {
+      "id": "radial_menu",
+      "macro": "A7R3_FEAT_RADIAL_MENU",
+      "name_zh": "圆盘快捷菜单",
+      "category": "tab1",
+      "sources": ["src/modules/a7r3_radial_menu.c"],
+      "requires": ["pb_focus", "menu_touch"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 68,
+      "description_zh": "长按快捷键呼出 176x176 环形快捷菜单（LUT/重曝/校色/包围/波形）"
+    },
+    {
+      "id": "double_exp",
+      "macro": "A7R3_FEAT_DOUBLE_EXP",
+      "name_zh": "机内双重曝光（JPEG）",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_sw_jpeg.c", "src/modules/a7r3_double_exp.c"],
+      "requires": ["pb_focus", "menu_touch"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 1950,
+      "description_zh": "纯整数流式 JPEG 双重曝光合成、MPF 秒出叠影、EVF 适配、队列处理与内置浏览器"
+    },
+    {
+      "id": "focus_bracket",
+      "macro": "A7R3_FEAT_FOCUS_BRACKET",
+      "name_zh": "对焦包围拍摄",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_focus_bracket.c", "src/modules/a7r3_focus_bracket_view.c"],
+      "requires": ["menu_touch"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 110,
+      "description_zh": "自动步进对焦包围拍摄与实时侧边栏进度浮窗"
+    },
+    {
+      "id": "bulb14",
+      "macro": "A7R3_FEAT_BULB14",
+      "name_zh": "B 门 14-bit RAW",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_bulb14.c"],
+      "requires": [],
+      "requires_kmod": true,
+      "default": true,
+      "bss_est_kb": 4,
+      "description_zh": "纯内存解锁 B 门 14-bit RAW 输出"
+    },
+    {
+      "id": "aspect43",
+      "macro": "A7R3_FEAT_ASPECT43",
+      "name_zh": "原生 4:3 画幅",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_aspect43.c"],
+      "requires": [],
+      "requires_kmod": true,
+      "default": true,
+      "bss_est_kb": 24,
+      "description_zh": "纯内存解锁全画幅/APS-C 原生 4:3 照片画幅"
+    },
+    {
+      "id": "long_exp",
+      "macro": "A7R3_FEAT_LONG_EXP",
+      "name_zh": "扩展长曝档位",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_long_exp.c"],
+      "requires": [],
+      "requires_kmod": true,
+      "default": true,
+      "bss_est_kb": 8,
+      "description_zh": "扩展 30 秒以上内置快门长曝光档位"
+    },
+    {
+      "id": "ev_dial",
+      "macro": "A7R3_FEAT_EV_DIAL",
+      "name_zh": "曝光补偿波轮屏蔽与重映射",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_ev_dial.c"],
+      "requires": ["menu_touch"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 8,
+      "description_zh": "屏蔽物理 EV 拨盘误触，改用长按按键配合波轮调曝光"
+    },
+    {
+      "id": "staple_track",
+      "macro": "A7R3_FEAT_STAPLE_TRACK",
+      "name_zh": "锁定跟踪增强",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_staple_track.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 4,
+      "description_zh": "增强锁定跟踪模式可用性"
+    },
+    {
+      "id": "rear_lcd60",
+      "macro": "A7R3_FEAT_REAR_LCD60",
+      "name_zh": "机背屏 60fps 实时取景",
+      "category": "tab2",
+      "sources": ["src/modules/a7r3_rear_lcd60.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 4,
+      "description_zh": "解锁机背 LCD 60fps (NTSC) / 50fps (PAL) 高帧率取景"
+    },
+    {
+      "id": "lut",
+      "macro": "A7R3_FEAT_LUT",
+      "name_zh": "自定义 LUT 实时监看与风格包",
+      "category": "tab3",
+      "sources": ["src/modules/a7r3_lut.c", "src/modules/a7r3_lut_view.c"],
+      "requires": ["menu_touch"],
+      "requires_kmod": true,
+      "default": true,
+      "bss_est_kb": 320,
+      "description_zh": "四管线自定义 3D LUT、风格参数调节与实时侧边栏"
+    },
+    {
+      "id": "display_cal",
+      "macro": "A7R3_FEAT_DISPLAY_CAL",
+      "name_zh": "机背屏幕校色",
+      "category": "tab3",
+      "sources": ["src/modules/a7r3_display_cal.c"],
+      "requires": ["menu_touch"],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 96,
+      "description_zh": "实时调整 VPH 色彩矩阵与屏幕校色预设侧边栏"
+    },
+    {
+      "id": "video_mod",
+      "macro": "A7R3_FEAT_VIDEO_MOD",
+      "name_zh": "视频码率 / 编码 / 降噪增强",
+      "category": "tab4",
+      "sources": ["src/modules/a7r3_video_mod.c", "src/modules/a7r3_hevc_mux.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 64,
+      "description_zh": "视频高码率、GOP/HEVC、降噪关闭与 DCV 曲线控制"
+    },
+    {
+      "id": "wifi5g",
+      "macro": "A7R3_FEAT_WIFI5G",
+      "name_zh": "5GHz Wi-Fi 热点与高清图传",
+      "category": "tab4",
+      "sources": ["src/modules/a7r3_wifi5g.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 16,
+      "description_zh": "纯内存解锁 5GHz 热点、SDIO 聚合与 1024x680 高清实时图传"
+    },
+    {
+      "id": "perf_fix",
+      "macro": "A7R3_FEAT_PERF_FIX",
+      "name_zh": "性能优化修复",
+      "category": "tab4",
+      "sources": ["src/modules/a7r3_perf_fix.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 4,
+      "description_zh": "优化部分场景下的响应流畅度与缓存开销"
+    },
+    {
+      "id": "ai_bridge",
+      "macro": "A7R3_FEAT_AI_BRIDGE",
+      "name_zh": "外部桥接接口",
+      "category": "tab4",
+      "sources": ["src/modules/a7r3_ai_bridge.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 16,
+      "description_zh": "供外部 PC / 手机工具查询与联动的轻量桥接服务"
+    }
+  ]
+}

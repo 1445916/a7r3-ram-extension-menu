@@ -36,8 +36,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 当前版本 | [`v3.2`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/tag/v3.2)（[全部 Releases](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest)；内置产物与源码同步：**实时取景示波器（拍照 6 槽 DDR0 + 视频片上 SRAM 自动切换，无闪烁 Morton 叠加）**、**5 模式原生 640×320 回放示波器套件 + 右下角合焦清晰度评分**、**4K/1080p H.264 8-bit/伪 10-bit 4:2:2**、**录制红框提示**、**EV 拨盘屏蔽与长按按键+任意波轮替代**、**5GHz SDIO 双向聚合与高清无线图传**、**视频降噪关闭/DCV 柔和**、**机背屏 60fps 实时取景** 与 **PP7/PP8/PP10 原厂 CC1 `scoef[8]` 硬件校准**） |
-| 随仓库内置 `.so` | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`466,772 bytes`，纯原创零 Sony 固件字节，开箱即用且兼容固化入口 SD 自加载） |
-| `.so` SHA-256 | `c5ec0278edc3a73cd442a5e92f3e99ed19fec914869769ce77c84c2443a66567` |
+| 随仓库内置 `.so` | [`prebuilt/demo_native_tab7_ram.so`](prebuilt/demo_native_tab7_ram.so)（`540,012 bytes`，纯原创零 Sony 固件字节，开箱即用且兼容固化入口 SD 自加载） |
+| `.so` SHA-256 | `50847f16cca07ba52d4917abea1228aa0c2680f39b5ce9d9a421187a702207f0` |
 | 随仓库内置 LUT `.ko` | [`prebuilt/a7r3_fl4.ko`](prebuilt/a7r3_fl4.ko)（`40,800 bytes`，`bbeb3689...2d08cf2`）与 [`prebuilt/a7r3_lut_probe.ko`](prebuilt/a7r3_lut_probe.ko)（`6,380 bytes`，`3346b620...c4f147`） |
 | 随仓库内置 LUT 风格包 | [`prebuilt/default-18.bin`](prebuilt/default-18.bin)（`38,832 bytes`，18 组风格开箱即用，`10324993...13484f`，MIT）与 [`prebuilt/a7r3-log-rec709.zplook`](prebuilt/a7r3-log-rec709.zplook)（`18,256 bytes`，7 组 S-Log2/S-Log3/HLG 直出 Rec.709 还原包，`3a812315...3b9eaa`） |
 | 独立 Release 镜像 | [`demo_native_tab7_ram.so`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu/releases/latest/download/demo_native_tab7_ram.so)（仅当删空 `prebuilt/` 且无本地 `build/` 时兜底拉取） |
@@ -50,7 +50,7 @@
 
 | 所在位置 | 菜单项 | 类型 | 功能说明 |
 | --- | --- | --- | --- |
-| 第 1 页 | **水平仪与直方图同显** | 开关 | 在电子水平仪模式下同步叠显实时直方图（支持 `/tmp_bt` 与 SD 卡 `A7R3EXT\DUALHUD.BIN` 运行时载荷，无载荷时自动置灰透传） |
+| 第 1 页 | **DISP同显增强** | 开关 | 默认随 V2 载荷开启：`0x29`（水平仪页）保留全信息（`M`、卡信息、常亮电池 `%`、左右竖栏/底栏）并同显数字水平仪与左移直方图（`x=430`）；`0x2a`（直方图页）同显数字水平仪与左移直方图（无图标泄漏）；`0x26`/`0x27`/`0x28`/黑底大字信息页保持原厂未动（支持 `/tmp_bt` 与 SD 卡 `A7R3EXT\DUALHUD2.BIN`，无 V2 时回退 `DUALHUD.BIN`） |
 | 第 1 页 | **实时取景画幅遮罩** | 四档选择 | 在实时取景画面通过原生 `ACT_IconGridLine` GPU 合成叠加 `关闭` / `4:3` / `1:1` / `2.35:1` 构图遮罩 |
 | 第 1 页 | **遮罩显示样式** | 三档选择 | 设置实时取景画幅遮罩的显示风格：`半透明` / `纯黑` / `仅框线` |
 | 第 1 页 | **相册显示增强** | 原生二级菜单 | 进入二级菜单设置相册回放显示增强，含下面两项；两项均已接入 `A7R3EXT\CONFIG.CFG`（键 `pb_focus` / `pb_wave`），「重置全部」会一并关闭 |
@@ -68,11 +68,11 @@
 | 第 2 页 | **机背屏 60fps 取景** | 开关 | 在「显示质量=高」时纯内存解锁机背 LCD 60fps 实时取景（EVF 仍保持高质量，键 `rear_lcd60`） |
 | 第 3 页 | **自定义 LUT 设置** | 原生 3 页二级菜单 | 第 1 页选择 LUT 风格（支持 `ZPLOOK01` `.zplook` 最多 64 组与 `ZVLOOK01` `.bin`，含 PP/Log 自动匹配/旁路）、切换 SD 卡 `/LUT/`/`/ZVC/` 或内置风格包（最多 16 包）、热扫描刷新 SD 卡包、设置 **「影调模式/PP叠加」**（`经典 / 相对 / 叠加常规PP / 全PP+Log直出`）并可一键唤出 **1/4 屏纯色侧边实时 LUT 浮窗**；第 2 页调节 `强度`（`10%`～`200%`）、`对比度`/`饱和度`/`高光`/`阴影`（`-6`～`+6`）与 `褪色`（`0`～`9`）；第 3 页配置浮窗长按快捷键（`关闭 / Fn / MENU / C1 / C2 / C3 / C4`）、左右停靠与半按快门退出 |
 | 第 3 页 | **快门音效设置** | 原生二级菜单 | 进入二级菜单配置 `快门自定义音效`（`关闭` / `机械` / `电子` / `均启用`）、`选择快门音效`、`快门音效音量`（`低`/`中`/`高`）、`试听当前快门音效` 与 `刷新SD卡音效列表` |
-| 第 3 页 | **包围对焦设置** | 原生二级菜单 | 设置拍摄张数（`3~99`）、对焦步幅（`1~10 步`）、步进方向、照片以组显示与拍完回原点，并在取景页由快门触发自动完成焦点包围连拍 |
+| 第 3 页 | **包围对焦设置** | 原生二级菜单 | 设置拍摄张数（`5~21` 的奇数：5/7/9/11/13/15/17/19/21）、对焦步幅（`1~10 步`）、方向（`近→远 / 远→近 / 围绕焦点`）、照片以组显示与拍完回原点；「围绕焦点」下按快门仅作触发，会先移动到最近端起点再拍摄，结束后回到中心焦点；第 2 页可设拍摄时状态常驻、浮窗快捷键（关/Fn/MENU/C1~C4，长按 0.45s 打开/关闭浮窗）并打开包围对焦侧栏浮窗（仅 开始/停止、张数、步幅、方向 4 行；开始拍摄后自动缩为 `已完成/总张数` 计数小窗） |
 | 第 3 页 | **视频增强设置** | 原生 2 页二级菜单 | 第 1 页在原生「记录设置」追加高码率（`150M`/`200M`/`250M`）、`1080p` 超采策略（全幅 `4K` / S35 `5.2K`）、短 GOP 间隔与实验性 `H.265`（支持 `4K 30p/25p 60M` 与 `1080p 60p/50p 50M` 编码封装，需电脑播放；**如需在机内相册看到 H.265 录像文件，需同时开启「代理录制（PX）」**）；第 2 页提供 **录影降噪控制**（关闭视频时域/空间降噪）、**DCV 柔和去马赛克**（挂载减半 `/usr/sabin` 锐化表，重进摄像模式生效）、**录制红框提示**（录像期间在屏幕外圈 GPU 叠加 8 px 半透明红框，支持与画幅遮罩同时显示、按停录即刻清除）与 **色度与位深**（`4K` 与 `1080p`（含超采 `1080p`）均支持 `H.264 4:2:2 8-bit` 与 `4:2:2 10-bit(伪)`，切换后需切一次模式或分辨率重建编码通道生效） |
 | 第 3 页 | **机背屏幕校色** | 原生 3 页二级菜单 | 基于 VPH 输出端 3×3 CCM 的仅机背 LCD 校色（EVF 自动跳过）：含 **1/4 屏实时校色浮窗**（`Fn` 一键对比原厂、左右停靠、半按快门退出、`Fn/MENU/C1~C4` 长按快捷键）、6 档预设（含 `手动自定义`）、7 轴手动微调（`色温 / 色调 / 饱和度 / 色相 / 红绿蓝增益` `-10..+10`），已接入统一 SD 卡配置持久化 `A7R3EXT\CONFIG.CFG`（兼容迁移旧版 `DCAL.CFG`） |
 | 第 3 页 | **STAPLE 追踪增强** | 开关 | 纯 RAM 将拍照与视频模式锁定 AF 追焦引擎由原厂 BT 替换为 STAPLE 追踪增强（含 `.text` 补丁抗休眠恢复与视频 `StapleWork` 槽位修复） |
-| 第 4 页 | **实时取景示波器** | 五档选择 | 在实时取景界面左下角零闪烁叠加（预 blit 8×8 Morton 块写入）实时示波器（`关闭` / `亮度波形` / `RGB 分量图` / `矢量示波器` / `伪色曝光图`）；支持**拍照模式 6 槽 DDR0 缓存（`0x00030700`）与视频模式片上 SRAM（`0x80203264`）无缝自动切换**，已接入 `A7R3EXT\CONFIG.CFG`（键 `lv_wave`） |
+| 第 4 页 | **实时取景示波器** | 五档选择 | 在实时取景界面左下角经 `SetEntry_OsdImageSizeInfo` VDF 1:1 同步零闪烁叠加（`关闭` / `亮度波形` / `RGB 分量图` / `矢量示波器` / `伪色曝光图`）：拍照读取 640 宽 full-res DDR0 缓存（`0x00030700`），视频自动切至片上 SRAM（`0x80203264`）并自动上移 `CH1`/`CH2` 音量条避让；有左栏页（`0x26`/V2 `0x29`/视频）自动右移 `ox=68`，无左栏页（`0x27`/`0x28`/`0x2a`）贴左 `ox=4`，黑底大字信息页（`mode 6`）自动隐藏，已接入 `A7R3EXT\CONFIG.CFG`（键 `lv_wave`） |
 | 第 4 页 | **自动保存设置到卡** | 开关 | 修改拓展菜单任意参数约 `1.5 s` 后自动写入 SD 卡 `A7R3EXT\CONFIG.CFG`（开机注入后自动读取还原） |
 | 第 4 页 | **立即保存全部设置** | 执行 | 立刻将拓展菜单全部当前设置保存至 SD 卡 `A7R3EXT\CONFIG.CFG` |
 | 第 4 页 | **恢复全部默认设置** | 执行 | 一键将拓展菜单内所有增强开关、遮罩、5GHz Wi-Fi、LUT 与浮窗快捷键、包围对焦、视频、屏幕校色、扩展长曝与 STAPLE 追焦恢复为默认状态 |
@@ -96,7 +96,8 @@
 - 纯内存菜单触摸控制：[`src/modules/a7r3_menu_touch.c`](src/modules/a7r3_menu_touch.c)（支持 `state=1/5/6`、二级菜单弹窗、白平衡滚轮、Fn 菜单网格点选与右下角触摸返回）
 - 触控手势与 Fn 上半屏滑动后拨轮：[`src/modules/a7r3_gesture.c`](src/modules/a7r3_gesture.c)
 - 实时取景画幅遮罩（GPU 合成）与录制红框提示：[`src/modules/a7r3_frame_mask.c`](src/modules/a7r3_frame_mask.c)
-- 水平仪与直方图同显：[`src/modules/a7r3_dual_hud.c`](src/modules/a7r3_dual_hud.c) —— 运行时优先从 `/tmp_bt/dual_hud_payload.bin` 读取载荷，缺失时回退至 SD 卡 `A7R3EXT\DUALHUD.BIN`，加载前执行 `DHUD` 魔数、`2380` 长度与 FNV-1a-32 校验，失败即降级透传；**编译出的 `.so` 本身含零字节 Sony 布局数据**
+- **DISP同显增强 / 双显 V2**：[`src/modules/a7r3_dual_hud.c`](src/modules/a7r3_dual_hud.c) + [`src/modules/a7r3_disp_state.c`](src/modules/a7r3_disp_state.c) —— 运行时优先加载 `/tmp_bt/dual_hud_v2_payload.bin`（SD 回退 `A7R3EXT\DUALHUD2.BIN`，`DHU2` 魔数 + `2491/2514` 长度 + FNV-1a-32 校验），无 V2 时自动回退旧版 `dual_hud_payload.bin`（`DUALHUD.BIN`）；独占 `libObj.so` `getResID` GOT（`0x0121a5c0`）转发 `DISP` 状态并懒加载执行 `master_camera.uxc + 0x7cd5`（直方图 `x: 500 → 430`）COW 偏移；**编译出的 `.so` 本身含零字节 Sony 布局数据**
+- 视频音量条多实例避让：[`src/modules/a7r3_audio_pos.c`](src/modules/a7r3_audio_pos.c) / [`src/modules/a7r3_audio_pos.h`](src/modules/a7r3_audio_pos.h)（仅 UI 线程将 `ACT_AudioLevelMeter` 移至 `(300, 68)`，退出/关闭还原）
 - 回放对焦点显示：[`src/modules/a7r3_pb_focus.c`](src/modules/a7r3_pb_focus.c)
 - 回放 5 模式示波器套件与清晰度评分（独立 `DISP` 页、读取回放缓冲环、原生 `640×320` + 独立右下角角标叠加层、触控单击/双击交互，细节见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 第 7.1 节）：[`src/modules/a7r3_pb_wave.c`](src/modules/a7r3_pb_wave.c) / [`src/modules/a7r3_pb_wave.h`](src/modules/a7r3_pb_wave.h)
 - 实时取景 5 模式示波器（拍照 DDR0 6 槽 `0x00030700` + 视频片上 SRAM `0x80203264` 自动切换与无闪烁 Morton 叠加）：[`src/modules/a7r3_lv_wave.c`](src/modules/a7r3_lv_wave.c) / [`src/modules/a7r3_lv_wave.h`](src/modules/a7r3_lv_wave.h)
@@ -237,13 +238,13 @@ ffmpeg -i input.mp3 -c:a pcm_s16le -ar 24000 -ac 1 shutter_custom.wav
       python tools/cube_to_zplook.py
       ```
       默认会输出到 **`build/custom-cubes.zplook`**；如果本地存在 `sd_card/LUT/`，还会自动同步一份到 **`sd_card/LUT/custom-cubes.zplook`**。
-   3. **拷卡生效**：将生成的 `custom-cubes.zplook` 放到相机存储卡 **`/LUT/`** 目录（也可直接运行 `python tools/export_sd_pack.py --clean` 一并打包到 `sd_card/`），在相机菜单第 2 页点 **「刷新SD卡LUT包」** 并 **「切换 LUT 包」** 即可（若是 S-Log/HLG 包，在第 3 页「LUT 参数与浮窗 → 影调模式/PP叠加」选 **「全PP+Log直出」**）。
+   3. **拷卡生效**：将生成的 `custom-cubes.zplook` 放到相机存储卡 **`/LUT/`** 目录（也可直接运行 `python tools/export_sd_pack.py --clean` 一并打包到 `sd_card/`），在相机菜单第 3 页「自定义 LUT 设置」二级菜单第 1 页点 **「刷新SD卡LUT包」** 并 **「切换 LUT 包」** 即可（若是 S-Log/HLG 包，在同一页「影调模式/PP叠加」选 **「全PP+Log直出」**）。
 2. **只读探针预检（可选，确认点位匹配）**：
    ```powershell
    python tools/deploy_ram.py probe-lut
    ```
 3. **CLI 自定义包或仅纯用户态模式**：
-   - 使用指定 `ZVLOOK01` `.bin` 包：`python tools/a7r3_addon_console.py one-click --lut-bundle <path/to/bundle.bin>`（也可将 `.zplook` / `.bin` 放入相机存储卡 `/LUT/` 或 `/ZVC/` 目录，并在菜单第 2 页点 **刷新SD卡LUT包** 热加载，支持 FAT32 与 exFAT）。
+   - 使用指定 `ZVLOOK01` `.bin` 包：`python tools/a7r3_addon_console.py one-click --lut-bundle <path/to/bundle.bin>`（也可将 `.zplook` / `.bin` 放入相机存储卡 `/LUT/` 或 `/ZVC/` 目录，并在菜单第 3 页「自定义 LUT 设置」二级菜单第 1 页点 **刷新SD卡LUT包** 热加载，支持 FAT32 与 exFAT）。
    - 跳过 LUT 内核模块（仅部署纯用户态插件，可通过 `quit` 无重启完整卸载）：`python tools/a7r3_addon_console.py one-click --no-lut`。
 4. **查询机内内核态命中与校准状态**：
    ```powershell
@@ -268,7 +269,7 @@ python tools/export_sd_pack.py --clean
 | --- | --- |
 | `A7R3EXT/PLUGIN.SO` | 主插件 |
 | `A7R3EXT/FL4.KO` / `A7R3EXT/LUT_PRB.KO` | LUT / B门 / 4:3 / 视频 / STAPLE 追焦 / 拓展长曝控制内核模块与只读探针（探针校验通过才加载） |
-| `A7R3EXT/DUALHUD.BIN` | 水平仪与直方图同显运行时载荷 |
+| `A7R3EXT/DUALHUD.BIN` / `A7R3EXT/DUALHUD2.BIN` | 双显运行时载荷（V2 全信息同显 + V1 旧版回退） |
 | `LUT/default-18.bin` | 默认 18 组 LUT 风格包 |
 | `LUT/a7r3-log-rec709.zplook` | 内置 7 组 S-Log2 / S-Log3 / HLG 直出 Rec.709 / 胶片还原包 |
 | `LUT/custom-cubes.zplook` | （若本地已生成 `build/custom-cubes.zplook`）用户批量转换的自定义 `.cube` LUT 包 |
@@ -312,7 +313,8 @@ a7r3-ram-extension-menu/
 │   ├── deploy_ram.py                  # 多重边界校验纯 RAM (/tmp_bt) 部署器
 │   ├── export_sd_pack.py              # 一键打包固化入口所需的 sd_card/ (A7R3EXT/ + LUT/) 目录
 │   ├── cube_to_zplook.py              # 离线批量拟合 lut_cubes/*.cube（或 --builtin-log-pack）为 ZPLOOK01 .zplook 包
-│   ├── gen_dual_hud_payload.py        # 提取并校验 viewStlrec.uxc 生成运行时 dual_hud_payload.bin
+│   ├── gen_dual_hud_payload.py        # 提取并校验 viewStlrec.uxc 生成运行时 dual_hud_payload.bin 与 dual_hud_v2_payload.bin
+│   ├── deploy_probe_so.py             # 开发者用：独立热加载临时探针 .so（无需改主插件）
 │   ├── gen_lut_view_font.py           # 生成 LUT 侧边浮窗 4-bit CJK 字模头文件（仅改字面文案时运行）
 │   ├── gen_dcal_font.py               # 生成机背屏幕校色侧边浮窗 4-bit CJK 字模头文件
 │   ├── gen_md3_assets.py              # （归档）仅 legacy MD3 使用

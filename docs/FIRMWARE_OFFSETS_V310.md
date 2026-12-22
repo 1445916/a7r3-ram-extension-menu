@@ -280,7 +280,7 @@ VPS/SPS/PPS 三个槽保持原函数，只参与安装前虚表校验。页保�
 ### BT → STAPLE 纯内存追焦替换（拍照 + 视频均已实机验证）
 
 - 内核控制字：`A7R3_LUT_FD_STAPLE = 0x7E63`（见 `src/kmod/a7r3_staple_data.h`、`a7r3_fl4.ko`、`a7r3_staple.ko`）。
-- 菜单开关：拓展菜单 第 4 页第 1 项「STAPLE 追踪增强」，`PROC_ID_EXT_STAPLE = 0x7f3d`，字符串 `0x7f010440 / 0x7f010441`（`PROC_ID_EXT_MAX` 抬至 `0x7f3d`）。
+- 菜单开关：拓展菜单 第 3 页第 6 项「STAPLE 追踪增强」，`PROC_ID_EXT_STAPLE = 0x7f3d`，字符串 `0x7f010440 / 0x7f010441`（当前 `PROC_ID_EXT_MAX = 0x7f4b`，以 `src/modules/a7r3_native_tab7.c` 为准）。
 - 实机验证记录：拍照实时取景（`human_hits=32906`，环状轨迹实时跟随移动、`err=0`）与视频模式触屏追踪（修复前因 `err=11` 绿框静止、修复后流畅追焦）均已实测通过。
 - RTOS 端（`av-cam.bin`，基址 `0x635c6000`）14 处热补丁位（`A7R3_STAPLE_SITES` 13 处 + `0x63b03bd0` 特征回调蹦床 1 处）：
   - `0x63b04904`：`StartMonObject_BT` 调用点 `bl 0x63b036c4` → `bl 0x63b03960`（`StartMonObject_STAPLE`）
@@ -304,7 +304,7 @@ VPS/SPS/PPS 三个槽保持原函数，只参与安装前虚表校验。页保�
   - `0x63b048bc`（2B）：`cbz r3, #0x63b048d2`（`4b b1`）→ `nop`（`00 bf`）；即使 `sa_smod` 活跃且 `o=t=b=0`，仍继续检查 `[r4+0xf7]` 路径。
   - `0x63b048c4`（2B）：`cbnz r3, #0x63b04900`（`e3 b9`）→ `b #0x63b04900`（`1c e0`）；无条件启动 `StartMonObject_STAPLE`（保留上方 `0x63b04870..0x63b04886` 动物模式直通分支不动）。
   - `0x63d99e2c`（2B）：`cbnz r3, #0x63d99e44`（`53 b9`）→ `nop`（`00 bf`）；`FeatureTouch1::run` 在开启人脸/人眼优先 AF（`PARAMID_FACE_AF_MODE_ACT != 0` 导致 `[FeatureTouch1+0x1c]=1`）时不跳过 `0x63b0d704`（`SetInitMeta`）、`0x63b0d760`（`ExecApiStartTrackInit_STAPLE`）与 `0x63b0d810`（`Send No Face`）。
-- 菜单开关：拓展菜单 第 4 页第 2 项「触摸实时追踪」，`PROC_ID_EXT_TOUCH_TRACK = 0x7f3e`，字符串 `0x7f010442 / 0x7f010443`（`PROC_ID_EXT_MAX` 抬至 `0x7f3e`）。启用时同时自动开启「STAPLE 追踪增强」与 `A7R3_LUT_FD_TTRACK`（`0x7E64`）5 处 RTOS 补丁。
+- 菜单开关（原型设计，**未合入**）：原型曾规划为「触摸实时追踪」`PROC_ID_EXT_TOUCH_TRACK = 0x7f3e`，字符串 `0x7f010442 / 0x7f010443`；主线代码中不存在该符号，`0x7f3e` 现已分配给 `PROC_ID_EXT_CFG_AUTOSAVE`，合入时须另行分配 PROC_ID。启用时同时自动开启「STAPLE 追踪增强」与 `A7R3_LUT_FD_TTRACK`（`0x7E64`）5 处 RTOS 补丁。
 - 触发链路（同时挂钩静态照片 `viewUnified2.so` `ViewStlRec` 与视频 `viewUnified4.so` 两条 `.got.plt`）：
   - `viewUnified2.so`（静态照片取景 `ViewStlRec` 主视图，开机常驻，`PT_LOAD #2` `0x0083a528..0x00ab78dc` 为 RW，`.plt[0]` = `0x00152c38`）：
     - `0x008cd39c` / `0x008cb21c`（`.got.plt`）：`doTouchFlexSpotOn` / `doTouchFlexSpotOff`
@@ -438,7 +438,28 @@ A7R3 的自动白平衡与色彩控制（Color Control, `CC`）全部位于 `av-
 | PP9 S-Log3 (S-Gamut3) | `3,3,4,4,3,3,4,3,3` | `84/336/412/489/646/724/770/803/803` | `1060,-70,35 / 51,1024,-51 / 122,-455,1357` | `-60,-24,-60,-24,64,64,64,64`（与 PP8 同 Gamma，待复核矩阵差异） | `4 (SLOG3)` |
 | PP10 HLG2 (BT.2020) | `3,4,4,3,3,3,4,3,3` | `15/77/176/267/571/716/796/850/850` | `1107,14,-97 / 57,1138,-172 / 77,-501,1448`（另测得 `1121,3,-101 / 15,1283,-274 / 49,-389,1364`） | `-98,-10,-14,-13,73,62,90,74` | `5 (HLG)` |
 
-- **菜单与持久化**：LUT 子菜单第 1 页第 5 项「影调模式/PP叠加」（`PROC_ID_EXT_LUT_MODE = 0x7f41`，`A7R3_LUT_MODE_CLASSIC / RELATIVE / PP_OVERLAY / PP_LOG`，`PROC_ID_EXT_MAX = 0x7f41`），配置键 `"lut.mode"`；`ZPLOOK01` 条目 `flags[10:8]` 编码 `target`（`0=STD`, `1=SLOG2`, `2=SLOG3`, `3=HLG`），离线拟合与内置 Log 包生成见 `tools/cube_to_zplook.py`（产物 `prebuilt/a7r3-log-rec709.zplook`）。
+- **菜单与持久化**：LUT 子菜单第 1 页第 4 项「影调模式/PP叠加」（`PROC_ID_EXT_LUT_MODE = 0x7f43`，`A7R3_LUT_MODE_CLASSIC / RELATIVE / PP_OVERLAY / PP_LOG`，当前 `PROC_ID_EXT_MAX = 0x7f4b`），配置键 `"lut.mode"`；`ZPLOOK01` 条目 `flags[10:8]` 编码 `target`（`0=STD`, `1=SLOG2`, `2=SLOG3`, `3=HLG`），离线拟合与内置 Log 包生成见 `tools/cube_to_zplook.py`（产物 `prebuilt/a7r3-log-rec709.zplook`）。
+
+---
+
+## 16. VDF 同步渲染、音量条避让与双显 V2（`a7r3_fb` / `a7r3_audio_pos` / `a7r3_disp_state` / `a7r3_dual_hud`）
+
+- **`0x202E0200` 像素格式（真机校色确认）**：`640×480` **`RGBA4444`**（`r=[15:12], g=[11:8], b=[7:4], a=[3:0]`，8×8 Morton Z-order，底行优先）。`A7R3_O_SYNC = 04010000`（八进制）。
+- **`libObj.so`**：
+  - `C_DataflowInfra_StdData_OSD::SetEntry_OsdImageSizeInfo` GOT：`0x0121a504`（VDF 扫出 `PA0` 前 1:1 触发；视频模式下 >150 ms 未触发则回退 `ioctl 0xc0048211`）。
+  - `ux::wgtsys::Widget::setLocalPos`：`0x005c8fe5`（Thumb）；`getLocalPos`：`0x005c8ff3`（Thumb）。
+- **`viewUnified2.so`**：
+  - `ACT_AudioLevelMeter` RW vtable slot[80]：`0x008b2a90`（`a7r3_audio_pos.c`，目标 `(300.0f, 68.0f)` → `x=304..538, y=92..135`，仅 UI 线程读写）。
+  - `WITH_INFO` (`0x26`) 路由槽：`0x00860434`（实地址 `0x0017a5e1`）；`HIST` (`0x2a`) 路由槽：`0x00860174`（实地址 `0x001796e9`）；`LEVEL` (`0x29`) 路由槽：`0x008602d4`（实地址 `0x0017a0b1`）。
+  - `UserGetLayoutMode` 返回点：`switchLcdDisp` 选型 `0x001b1f24`、保留原值 `0x001b1f06`、Gate 1 直方图 `0x001ae78c`、Gate 2 水平仪 `0x001ae7d8`。
+  - `LkmLayoutModeMngrIF::GetLayoutMode(int dev)`（**单参数 `static` 函数**，`dev` 在 `r0`）：GOT `0x008ccfd0`，实地址 `0x003e48e9`。
+  - `LayoutableWidgetBase::setDispState(self, bool)`：GOT `0x008cc5fc`；在模型属性 `0x171 == 4/5` 时隐藏电池图标与 `%` 的返回点：`0x004bf7b6`、`0x004bf7d8`、`0x004bfa24`（仅 `g_dual_has_v2 && g_dual_enabled && g_real_mode == 4` 时跳过 `state == 0`）。
+- **`master_camera.uxc` & `viewStlrec.uxc` 布局**：
+  - `ACT_Histogram` `pos.x`：`master_camera.uxc + 0x7cd5`（2B u16：`500 → 430`）。
+  - 克隆主控控件 ID：`0xd1153927`（直方图）、`0xd1163927`（水平仪），统一挂到 `0x984516c0` 根节点。
+  - `viewStlrec.uxc` SHA-256 指纹：`0x26` `372bb19f...945bb`（`2367` B）、`0x29` `62e66099...9d1d7`（`2318` B）、`0x2a` `6dce97a5...0ef5b`（`2452` B）。
+  - `DISP` 布局资源 ID：Photo `0x02008026..0x0200802a`；Movie `0x0203a01d / 0x0203a01f / 0x0203a027 / 0x0203a029`。
+
 
 
 

@@ -28,7 +28,7 @@ from env_config import load_local_env  # noqa: E402
 load_local_env(SDK_DIR)
 
 PLUGIN_MIN_BYTES = 4096
-PLUGIN_MAX_BYTES = 512 * 1024
+PLUGIN_MAX_BYTES = 1024 * 1024
 KMOD_MIN_BYTES = 52
 KMOD_MAX_BYTES = 65536
 LUT_EXTS = {".zplook", ".zpl", ".bin"}
@@ -96,6 +96,27 @@ def export_dual_hud(out_path: Path, uxc_cli: Path | None, fw_lib_dir: Path | Non
 
     gdh.generate_runtime_bin(uxc_path.read_bytes(), out_path=out_path)
     gdh.validate_runtime_bin(out_path)
+    return True
+
+
+def export_dual_hud_v2(out_path: Path, uxc_cli: Path | None, fw_lib_dir: Path | None) -> bool:
+    import gen_dual_hud_payload as gdh
+
+    build_bin = BUILD_DIR / "dual_hud_v2_payload.bin"
+    if build_bin.is_file():
+        try:
+            gdh.validate_runtime_v2_bin(build_bin)
+            shutil.copy2(build_bin, out_path)
+            return True
+        except Exception as exc:
+            print(f"[!] Warning: {build_bin} invalid ({exc}); regenerating...")
+
+    uxc_path = gdh.find_local_uxc(fw_lib_dir=fw_lib_dir, cli_uxc=uxc_cli)
+    if uxc_path is None:
+        return False
+
+    gdh.generate_runtime_v2_bin(uxc_path.read_bytes(), out_path=out_path)
+    gdh.validate_runtime_v2_bin(out_path)
     return True
 
 
@@ -223,6 +244,9 @@ def main() -> int:
         dh_dst = ext_dir / "DUALHUD.BIN"
         if export_dual_hud(dh_dst, args.uxc, fw_lib_dir):
             exported.append((dh_dst, "<- viewStlrec.uxc"))
+        dh2_dst = ext_dir / "DUALHUD2.BIN"
+        if export_dual_hud_v2(dh2_dst, args.uxc, fw_lib_dir):
+            exported.append((dh2_dst, "<- viewStlrec.uxc (v2)"))
 
     readme_dst = ext_dir / "README.txt"
     write_readme(readme_dst)

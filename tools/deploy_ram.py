@@ -590,46 +590,66 @@ def read_mem_bytes(sh, reader: str, addr: int, length: int) -> bytes:
 
 
 def _ensure_dual_hud_runtime_bin(backend, sh) -> None:
-    """Prepare & upload /tmp_bt/dual_hud_payload.bin from local cache, local uxc, or camera read-only."""
+    """Prepare & upload /tmp_bt/dual_hud_payload.bin and /tmp_bt/dual_hud_v2_payload.bin."""
     from gen_dual_hud_payload import (
         CAMERA_BIN_PATH,
+        CAMERA_BIN_V2_PATH,
         CAMERA_UXC_PATH,
         DEFAULT_BIN_OUT,
+        DEFAULT_BIN_V2_OUT,
         find_local_uxc,
         generate_runtime_bin,
+        generate_runtime_v2_bin,
         validate_runtime_bin,
+        validate_runtime_v2_bin,
     )
 
     bin_bytes: bytes | None = None
+    v2_bytes: bytes | None = None
     if DEFAULT_BIN_OUT.is_file():
         try:
             bin_bytes = validate_runtime_bin(DEFAULT_BIN_OUT)
         except Exception:
             bin_bytes = None
+    if DEFAULT_BIN_V2_OUT.is_file():
+        try:
+            v2_bytes = validate_runtime_v2_bin(DEFAULT_BIN_V2_OUT)
+        except Exception:
+            v2_bytes = None
 
-    if bin_bytes is None:
+    if bin_bytes is None or v2_bytes is None:
         uxc_path = find_local_uxc()
         if uxc_path is not None:
             try:
-                generate_runtime_bin(uxc_path.read_bytes(), DEFAULT_BIN_OUT)
-                bin_bytes = validate_runtime_bin(DEFAULT_BIN_OUT)
-                print(f"[+] 已从本地 {uxc_path.name} 生成运行时双显载荷: {DEFAULT_BIN_OUT.name}")
+                uxc_raw = uxc_path.read_bytes()
+                if bin_bytes is None:
+                    generate_runtime_bin(uxc_raw, DEFAULT_BIN_OUT)
+                    bin_bytes = validate_runtime_bin(DEFAULT_BIN_OUT)
+                if v2_bytes is None:
+                    generate_runtime_v2_bin(uxc_raw, DEFAULT_BIN_V2_OUT)
+                    v2_bytes = validate_runtime_v2_bin(DEFAULT_BIN_V2_OUT)
+                print(f"[+] 已从本地 {uxc_path.name} 生成运行时双显载荷: {DEFAULT_BIN_OUT.name}, {DEFAULT_BIN_V2_OUT.name}")
             except Exception as exc:
                 print(f"[!] 警告: 本地 viewStlrec.uxc 未通过双显指纹校验 ({exc})")
 
-    if bin_bytes is None:
+    if bin_bytes is None or v2_bytes is None:
         try:
             print(f"[*] 正在从相机只读获取 {CAMERA_UXC_PATH} 以生成运行时双显载荷...")
             uxc_bytes = read_camera_file_verified(backend, sh, CAMERA_UXC_PATH)
-            generate_runtime_bin(uxc_bytes, DEFAULT_BIN_OUT)
-            bin_bytes = validate_runtime_bin(DEFAULT_BIN_OUT)
-            print(f"[+] 已缓存运行时双显载荷: {DEFAULT_BIN_OUT.name} ({len(bin_bytes)} bytes)")
+            if bin_bytes is None:
+                generate_runtime_bin(uxc_bytes, DEFAULT_BIN_OUT)
+                bin_bytes = validate_runtime_bin(DEFAULT_BIN_OUT)
+            if v2_bytes is None:
+                generate_runtime_v2_bin(uxc_bytes, DEFAULT_BIN_V2_OUT)
+                v2_bytes = validate_runtime_v2_bin(DEFAULT_BIN_V2_OUT)
+            print(f"[+] 已缓存运行时双显载荷: {DEFAULT_BIN_OUT.name} ({len(bin_bytes)} B), {DEFAULT_BIN_V2_OUT.name} ({len(v2_bytes)} B)")
         except Exception as exc:
             print(f"[!] 警告: 未能准备运行时双显载荷 ({exc})；水平仪与直方图同显将保持置灰透传。")
-            sh(f"rm -f {CAMERA_BIN_PATH}")
+            sh(f"rm -f {CAMERA_BIN_PATH} {CAMERA_BIN_V2_PATH}")
             return
 
     upload_tmpbt(backend, sh, CAMERA_BIN_PATH, bin_bytes)
+    upload_tmpbt(backend, sh, CAMERA_BIN_V2_PATH, v2_bytes)
 
 
 def _run_insmod(sh, remote_ko: str, mod_name: str) -> str:
