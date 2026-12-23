@@ -130,7 +130,15 @@
 #define LIRO_CMD_GAP_MS     150u
 #define LIRO_CMD_TRIES      4u
 #define LIRO_CMD_RETRY_MS   2000u     /* periodic recovery for a stuck loop */
+#define LIRO_CMD_PB_GAP_MS  500u      /* playback re-asserts "mounted" often */
 #define LIRO_CMD_RELAY0     0x80000000u
+/* viewUnified2.so +0x00a6cd2c: playback base state; bit4 (0x10) = still single
+ * playback, any of bits 1/14/23/27/28 = system overlay / popup / enlarged. */
+#define LIRO_VU2_PB_STAT    0x00a6cd2cUL
+#define LIRO_VU2_PB_MASK    0x000000f0u
+#define LIRO_VU2_PB_SINGLE  0x00000010u
+#define LIRO_VU2_PB_HIDE    (0x00000002u | 0x00004000u | 0x00800000u | \
+                             0x08000000u | 0x10000000u)
 /* libMWF, Thumb entries (dynamic symbol values, bit 0 set) */
 #define LIRO_MWF_MSG_CTOR   0x00020459UL   /* ObjMsg::ObjMsg(unsigned, unsigned) */
 #define LIRO_MWF_MSG_DTOR   0x00020365UL   /* ObjMsg::~ObjMsg() */
@@ -228,6 +236,13 @@ static int               g_cmd_want = -1;  /* what we last asked ObjCamera for *
  * compares this to detect the camera re-asserting "mounted" behind us. */
 static volatile unsigned long g_cmd_ext_seq;
 static unsigned long     g_cmd_last_ext;
+/* 1 while still playback / image review is active.  The camera re-asserts a
+ * genuine 0x4089 "mounted" frame on playback transitions; replaying our
+ * unmount command during playback just fights the camera and burns the retry
+ * budget, so we suspend the idle unmount until we return to Live View. */
+static volatile int      g_cmd_pb;
+static unsigned          g_cmd_pb_ms;
+static unsigned          g_cmd_ext_ms;
 /* Physical flash presence, latched from a GENUINE mounted indication before
  * we issue any command.  g_real / g_extst are downstream of our own commands:
  * once we command "unmount" for exposure simulation they both read 0, so they
@@ -353,10 +368,11 @@ static void liro_note(unsigned n, unsigned long lr, const unsigned char *frame,
                               ((unsigned long)frame[7] << 24);
         if (n == LIRO_ROW_STROBE) {
             g_real = frame[8] != 0 ? 1 : 0;
-            /* Genuine frame: the camera may have put Liro back to "mounted"
-             * long after our last unmount command.  Count it so the drive
-             * loop can retry instead of staying stuck forever. */
+            /* Genuine frame from the camera: remember it and when it arrived.
+             * Only an unexpected "mounted" frame that is NOT caused by
+             * playback should interrupt the drive loop's retry budget. */
             g_cmd_ext_seq++;
+            g_cmd_ext_ms = a7r3_now_ms();
             /* Latch PHYSICAL mount from a genuine frame.  liro_note() runs
              * before liro_force(), so frame[8] here is the converter's own
              * value, not our rewrite.  Once our ObjCamera command has told
@@ -723,6 +739,7 @@ static void liro_cmd_drive(unsigned now)
 {
     int active;
     int want;
+    unsigned gap;
 
     if (!g_mwf_base) {
         liro_mwf_resolve(now);
@@ -733,7 +750,7 @@ static void liro_cmd_drive(unsigned now)
         return;                     /* no flash: never claim "mounted" */
     if (!g_menu_enabled) {
         if (g_strobe != 1) {
-            if (g_cmd_ms && (unsigned)(now - g_cmd_ms) < LIRO_CMD_GAP_MS)
+            if (g_cmd_ms && (unsigned)(now - g_cmd_ms) < LIRO_CMD_PB_GAP_MS)
                 return;
             g_cmd_ms = now;
             liro_cmd_strobe(1);     /* restore stock camera exposure simulation */
@@ -741,6 +758,20 @@ static void liro_cmd_drive(unsigned now)
         }
         g_cmd_tries = 0;
         g_cmd_stuck = 0;
+        return;
+    }
+    if (g_cmd_pb) {
+        /* Playback / image review: let the camera own 0x4089.  Snapshot the
+         * frame state lazily so the very first tick back in Live View issues
+         * an unmount command instead of believing the stale pre-playback
+         * "unmount" state.  g_cmd_ext_ms also prevents a playback frame from
+         * being mistaken for a fresh re-assert on the way out. */
+        g_cmd_want = -1;
+        g_cmd_last_ext = g_cmd_ext_seq;
+        g_cmd_ext_ms = 0;
+        g_cmd_tries = 0;
+        g_cmd_stuck = 0;
+        g_cmd_ms = 0;
         return;
     }
     active = liro_gate_active(now);
@@ -752,9 +783,10 @@ static void liro_cmd_drive(unsigned now)
         g_cmd_tries = 0;
         g_cmd_stuck = 0;
     }
-    if (g_cmd_ext_seq != g_cmd_last_ext) {
-        /* A genuine frame changed Liro's state underneath us.  That is a
-         * real reason to retry, even if we previously gave up. */
+    if (g_cmd_ext_seq != g_cmd_last_ext &&
+        (unsigned)(now - g_cmd_ext_ms) >= LIRO_CMD_PB_GAP_MS) {
+        /* A genuine frame that did not come from the playback burst changed
+         * Liro's state underneath us: retry even if previously stuck. */
         g_cmd_last_ext = g_cmd_ext_seq;
         g_cmd_tries = 0;
         g_cmd_stuck = 0;
@@ -764,16 +796,16 @@ static void liro_cmd_drive(unsigned now)
         return;
     }
     if (g_cmd_stuck) {
-        /* Give a stuck loop another chance every couple of seconds.  A
-         * genuine frame normally clears it sooner, but the camera may not
-         * send one for a long time, and the exposure simulation must not
-         * stay lost forever. */
-        if ((unsigned)(now - g_cmd_stuck_ms) < LIRO_CMD_RETRY_MS)
+        /* Give a stuck loop another chance; retry faster on the way out of
+         * playback so exposure simulation returns promptly. */
+        gap = g_cmd_pb_ms ? LIRO_CMD_PB_GAP_MS : LIRO_CMD_RETRY_MS;
+        if ((unsigned)(now - g_cmd_stuck_ms) < gap)
             return;
         g_cmd_stuck = 0;
         g_cmd_tries = 0;
     }
-    if (g_cmd_ms && (unsigned)(now - g_cmd_ms) < LIRO_CMD_GAP_MS)
+    gap = g_cmd_pb_ms ? LIRO_CMD_PB_GAP_MS : LIRO_CMD_GAP_MS;
+    if (g_cmd_ms && (unsigned)(now - g_cmd_ms) < gap)
         return;
     if (g_cmd_tries >= LIRO_CMD_TRIES) {
         g_cmd_stuck = 1;            /* ObjCamera does not answer: give up */
@@ -815,6 +847,7 @@ void a7r3_liro_menu_set_enabled(int on)
         g_cmd_tries = 0;
         g_cmd_stuck = 0;
         g_cmd_ms = 0;
+        g_cmd_pb_ms = 0;
         /* A re-inject (pressing EXEC again) is NOT a full reboot: the camera
          * does not re-emit a genuine 0x4089 "mounted" frame because the flash
          * was already attached before the plugin was loaded.  liro_gate_reset()
@@ -869,6 +902,25 @@ static void liro_gate_step(unsigned now, unsigned *last_st_ms)
             liro_extst_resolve(now);
             if (g_extst_fn)
                 g_extst = g_extst_fn();
+        }
+        if (g_mode == LIRO_MODE_CMD && g_vu2_base &&
+            a7r3_pm_readable((const void *)(g_vu2_base + LIRO_VU2_PB_STAT), 4u)) {
+            unsigned st = *(const volatile unsigned *)(g_vu2_base + LIRO_VU2_PB_STAT);
+            int pb = ((st & LIRO_VU2_PB_MASK) == LIRO_VU2_PB_SINGLE &&
+                      (st & LIRO_VU2_PB_HIDE) == 0u) ? 1 : 0;
+            if (pb != g_cmd_pb) {
+                g_cmd_pb = pb;
+                if (!pb) {
+                    /* Leaving playback: give the camera one tick (500 ms) to
+                     * settle before we re-issue the unmount command, and
+                     * ignore any trailing playback frame so it does not reset
+                     * our retry budget. */
+                    g_cmd_pb_ms = now + 1u;
+                    g_cmd_ext_ms = now + LIRO_CMD_PB_GAP_MS;
+                    g_cmd_stuck = 0;
+                    g_cmd_tries = 0;
+                }
+            }
         }
     }
 
@@ -1057,6 +1109,8 @@ static void liro_write_report(void)
     len = liro_put_int(g_rep, cap, len, g_menu_enabled);
     len = a7r3_txt_put(g_rep, cap, len, " stuck=");
     len = a7r3_txt_dec(g_rep, cap, len, (unsigned)g_cmd_stuck);
+    len = a7r3_txt_put(g_rep, cap, len, " pb=");
+    len = liro_put_int(g_rep, cap, len, g_cmd_pb);
     len = a7r3_txt_put(g_rep, cap, len, "\n");
 
     for (i = 0u; i < LIRO_N; i++) {
@@ -1254,6 +1308,9 @@ static void liro_gate_reset(void)
     g_cmd_last_ext = 0;
     g_cmd_tries = 0;
     g_cmd_ms = 0;
+    g_cmd_pb = 0;
+    g_cmd_pb_ms = 0;
+    g_cmd_ext_ms = 0;
     g_cmd_stuck = 0;
     g_cmd_stuck_ms = 0;
     g_cmd_ok = 0;
