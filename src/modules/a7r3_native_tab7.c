@@ -533,9 +533,16 @@ static const struct cmn_setting_props g_page3_props = { g_page3_recs, 3 };
 static const struct cmn_setting_prop_rec g_page4_recs[] = {
     { 0x00, 0, STR_SYN_TAB_TITLE },
     { 0x06, 0, STR_SYN_TAB_TITLE },
-    { 0x0b, 1, 7u },
+    { 0x0b, 1, 4u },
 };
 static const struct cmn_setting_props g_page4_props = { g_page4_recs, 3 };
+
+static const struct cmn_setting_prop_rec g_page5_recs[] = {
+    { 0x00, 0, STR_SYN_LIRO_MENU_T },
+    { 0x06, 0, STR_SYN_LIRO_MENU_G },
+    { 0x0b, 1, 5u },
+};
+static const struct cmn_setting_props g_page5_props = { g_page5_recs, 3 };
 
 static const struct cmn_setting_prop_rec g_subpage_recs[] = {
     { 0x0b, 1, 2u },
@@ -1041,11 +1048,14 @@ static void *g_sub_dexp_ptrs[7] = {
 static struct cmn_setting_node g_sub_dexp_page;
 static void *g_sub_dexp_page_ptrs[1] = { &g_sub_dexp_page };
 
-static struct cmn_setting_node g_p4_nodes[7];
-static void *g_p4_ptrs[7] = {
+/* 插灯曝光模拟独立第 5 页：第 4 页保持 6 项 */
+static struct cmn_setting_node g_p5_nodes[1];
+static void *g_p5_ptrs[1] = { &g_p5_nodes[0] };
+
+static struct cmn_setting_node g_p4_nodes[6];
+static void *g_p4_ptrs[6] = {
     &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2],
-    &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5],
-    &g_p4_nodes[6]
+    &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5]
 };
 
 /* 相册显示增强二级菜单：相册焦点 + 波形图 */
@@ -1139,9 +1149,10 @@ static void *g_sub_dcal_page_ptrs[3] = {
 #define NODE_SFX_SEL   (&g_sub_sfx_nodes[1])
 #define NODE_SFX_SCAN  (&g_sub_sfx_nodes[4])
 
-static struct cmn_setting_node g_page_nodes[4];
-static void *g_tab7_page_ptrs[4] = {
-    &g_page_nodes[0], &g_page_nodes[1], &g_page_nodes[2], &g_page_nodes[3]
+static struct cmn_setting_node g_page_nodes[5];
+static void *g_tab7_page_ptrs[5] = {
+    &g_page_nodes[0], &g_page_nodes[1], &g_page_nodes[2], &g_page_nodes[3],
+    &g_page_nodes[4]
 };
 
 static struct cmn_setting_node g_tab7_node;
@@ -1404,7 +1415,9 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p4_nodes[3], node_vptr, g_radial_key_ptrs,   A7R3_RADIAL_SHORTCUT_COUNT, &g_p4_radial_key_props);
     zero_node(&g_p4_nodes[4], node_vptr, NULL,                 0, &g_p2_rst_props);
     zero_node(&g_p4_nodes[5], node_vptr, g_sub_dexp_page_ptrs, 1, &g_sub_dexp_root_props);
-    zero_node(&g_p4_nodes[6], node_vptr, g_liro_opt_ptrs,      2, &g_p4_liro_props);
+
+    /* Page 5: External flash exposure simulation (single toggle on its own page) */
+    zero_node(&g_p5_nodes[0], node_vptr, g_liro_opt_ptrs,       2, &g_p4_liro_props);
 
     /* Sub-menu: In-camera double exposure (JPEG-only pure-C codec) */
     zero_node(&g_sub_dexp_nodes[0], node_vptr, g_dexp_en_ptrs,    2,                     &g_dexp_en_props);
@@ -1508,9 +1521,10 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
-    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 7, &g_page4_props);
+    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 6, &g_page4_props);
+    zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 1, &g_page5_props);
 
-    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 4, &g_tab7_props);
+    zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 5, &g_tab7_props);
 }
 
 /* =========================================================================
