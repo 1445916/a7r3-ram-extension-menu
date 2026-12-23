@@ -18,22 +18,22 @@
       "radial_menu", "ai_bridge", "menu_touch", "gesture", "frame_mask",
       "lut", "bulb14", "aspect43", "staple_track", "wifi5g",
       "focus_bracket", "video_mod", "display_cal", "long_exp",
-      "perf_fix", "rear_lcd60", "ev_dial", "double_exp"
+      "perf_fix", "rear_lcd60", "ev_dial", "double_exp", "liro"
     ],
     "photo": [
       "dual_hud", "pb_focus", "pb_wave", "lv_wave", "disp_state",
       "radial_menu", "menu_touch", "frame_mask", "lut", "bulb14",
       "aspect43", "focus_bracket", "display_cal", "long_exp",
-      "ev_dial", "double_exp"
+      "ev_dial", "double_exp", "liro"
     ],
     "video": [
       "pb_focus", "lv_wave", "audio_pos", "disp_state",
       "radial_menu", "menu_touch", "frame_mask", "lut",
-      "video_mod", "display_cal", "rear_lcd60", "perf_fix"
+      "video_mod", "display_cal", "rear_lcd60", "perf_fix", "liro"
     ],
     "lite": [
       "pb_focus", "lv_wave", "disp_state", "menu_touch",
-      "radial_menu", "double_exp"
+      "radial_menu", "double_exp", "liro"
     ]
   },
   "features": [
@@ -324,6 +324,18 @@
       "default": true,
       "bss_est_kb": 16,
       "description_zh": "供外部 PC / 手机工具查询与联动的轻量桥接服务"
+    },
+    {
+      "id": "liro",
+      "macro": "A7R3_FEAT_LIRO",
+      "name_zh": "插灯曝光模拟（保留 TTL/HSS）",
+      "category": "tab4",
+      "sources": ["src/modules/a7r3_liro.c"],
+      "requires": [],
+      "requires_kmod": false,
+      "default": true,
+      "bss_est_kb": 32,
+      "description_zh": "通过 ObjCamera 原生命令按需切换 Liro 闪光灯连接状态，取景恢复曝光模拟且保留 TTL / AF 辅助 / HSS"
     }
   ]
 }

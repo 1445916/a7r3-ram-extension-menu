@@ -4,6 +4,12 @@
 #include "a7r3_input.h"
 #include "a7r3_liro.h"
 #include "a7r3_liro_table.h"
+#include "a7r3_features.h"
+
+#if !A7R3_FEAT_LIRO
+/* Compiled out via the v3.3 feature manifest: a7r3_feature_stubs.c provides
+ * the no-op API so core/entry/menu/config stay linkable without this feature. */
+#else
 
 /* ---------------------------------------------------------------------------
  * Liro command-frame probe / filter (libObj CamMsgConv converter table).
@@ -376,6 +382,8 @@ static void liro_note(unsigned n, unsigned long lr, const unsigned char *frame,
     for (i = 0u; i < LIRO_FRM; i++)
         g_frm[n][i] = frame[i];
     g_frm_ok[n] = 1;
+    if (n >= 2u && g_mode != 0)
+        return;                     /* production mode: row 0/1 only */
     if (n < 2u) {
         unsigned s = g_ring_seq[n] & (LIRO_RING - 1u);
         g_ring_seq[n]++;
@@ -521,13 +529,13 @@ static int liro_parse_mode(const char *buf, unsigned len)
         if (c != ' ' && c != '\t' && c != '\r' && c != '\n')
             return 0;               /* something else first: record only */
     }
-    return 0;
+    return 0;                       /* whitespace-only gate: record only */
 }
 
 /* -1 = no gate file at all, 0..5 = mode */
 static int liro_read_gate(void)
 {
-    char buf[8];
+    char buf[16];
     int n;
 
     if (a7r3_file_exists(LIRO_GATE_TMP)) {
@@ -1127,6 +1135,9 @@ static void liro_write_report(void)
 static void liro_hook_all(void)
 {
     unsigned i;
+    /* Production (mode 8 and menu-driven): hook only row 0 (0x4089) and
+     * row 1 (0x4098). Debug mode 0 wraps all 62 converters for probing. */
+    unsigned limit = (g_mode == 0) ? LIRO_N : 2u;
 
     g_hooked = 0;
     g_skipped = 0;
@@ -1137,7 +1148,7 @@ static void liro_hook_all(void)
         g_ring_lr[0][i] = 0;
         g_ring_lr[1][i] = 0;
     }
-    for (i = 0u; i < LIRO_N; i++) {
+    for (i = 0u; i < limit; i++) {
         unsigned long addr = g_base + k_defs[i].slot;
         unsigned long cur = 0;
         unsigned long back = 0;
@@ -1182,6 +1193,18 @@ static void liro_hook_all(void)
             continue;
         }
         g_hooked++;
+    }
+    for (i = limit; i < LIRO_N; i++) {
+        unsigned long addr = g_base + k_defs[i].slot;
+        unsigned long cur = 0;
+
+        /* In production mode (mode 8 and menu-driven) keep the 60 probe-only
+         * rows untouched; only restore a slot if a previous debug session
+         * left our wrapper installed. */
+        if (liro_read32(addr, &cur) == 0 &&
+            cur == (unsigned long)(void *)k_wrap[i] &&
+            g_orig[i] != 0)
+            (void)liro_store32(addr, (unsigned long)(void *)g_orig[i]);
     }
 }
 
@@ -1262,8 +1285,9 @@ int a7r3_liro_install(void)
 
     mode = liro_read_gate();
     if (mode < 0) {
-        a7r3_log_str("LIRO_OFF\n");
-        return 0;                   /* no gate: the camera keeps its own code */
+        /* v3.3 menu toggle drives mode 8 through the CONFIG.CFG setting; */
+        mode = LIRO_MODE_CMD;
+        a7r3_log_str("LIRO_MENU_MODE\n");
     }
     a7r3_input_set_liro_cb(liro_key_cb);
 
@@ -1343,11 +1367,13 @@ void a7r3_liro_tick(void)
 
     want = liro_read_gate();
     if (want < 0)
-        want = 0;                   /* gate removed: hooks stay, record only */
+        want = LIRO_MODE_CMD;       /* no gate: menu-driven mode 8 */
     if (want != g_mode) {
         g_mode = want;
         g_dirty = 1;
         a7r3_log_hex("LIRO_MODE=", (unsigned long)g_mode);
+        if (g_base)
+            liro_hook_all();
     }
 
     for (i = 0u; i < LIRO_N; i++)
@@ -1370,11 +1396,11 @@ void a7r3_liro_remove(void)
 {
     unsigned i;
 
-    if (!g_install_called)
+    if (!g_install_called || !g_on)
         return;
 
     /* Leave Liro with the truth before the hooks go away. */
-    if (g_mode == LIRO_MODE_CMD) {
+    if (g_on && g_mode == LIRO_MODE_CMD && g_menu_enabled) {
         if (g_strobe == 0 && g_mwf_base && liro_cmd_mounted())
             (void)liro_cmd_strobe(1);
     } else if (g_real == 1 && g_strobe == 0) {
@@ -1409,3 +1435,5 @@ int a7r3_liro_mode(void)
 {
     return g_mode;
 }
+
+#endif /* A7R3_FEAT_LIRO */

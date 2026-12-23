@@ -438,3 +438,14 @@ void a7r3_perf_fix_reset(void) {}
 int  a7r3_ai_bridge_install(void) { return 0; }
 void a7r3_ai_bridge_remove(void) {}
 #endif
+
+#if !A7R3_FEAT_LIRO
+#include "a7r3_liro.h"
+int  a7r3_liro_install(void) { return 0; }
+void a7r3_liro_tick(void) {}
+void a7r3_liro_remove(void) {}
+int  a7r3_liro_mode(void) { return 0; }
+int  a7r3_liro_menu_enabled(void) { return 0; }
+void a7r3_liro_menu_set_enabled(int on) { (void)on; }
+int  a7r3_liro_menu_ready(void) { return 0; }
+#endif

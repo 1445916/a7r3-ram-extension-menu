@@ -9,7 +9,8 @@
  * converter, records the call, and - only when a gate file asks for it -
  * rewrites one payload byte or makes the frame fail.
  *
- * No gate file: nothing is hooked at all.
+ * No gate file: mode 8 (menu-driven) is enabled by default, so ordinary users
+ * only need the page-4 toggle; gate files select debug modes 0..8.
  *
  * Gate (first digit 0..8 in the file wins):
  *   /tmp_bt/liro_on   or   A7R3EXT\LIRO_ON.TXT
@@ -50,5 +51,6 @@ void a7r3_liro_remove(void);
 int  a7r3_liro_mode(void);      /* current gate mode, 0 when nothing is hooked */
 int  a7r3_liro_menu_enabled(void);
 void a7r3_liro_menu_set_enabled(int on);
+int  a7r3_liro_menu_ready(void);
 
 #endif /* A7R3_LIRO_H */
