@@ -108,6 +108,9 @@ typedef int (*a7r3_key_intercept_cb)(unsigned code, unsigned status);
 void a7r3_input_set_key_intercept_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_long_exp_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_shortcut_cb(a7r3_key_intercept_cb cb);
+/* Observer only: sees every key event (real and synthesized), can never
+ * swallow one.  Used by the Liro strobe gate to react to S1 / S2. */
+void a7r3_input_set_liro_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_panel_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_pbwave_key_cb(a7r3_key_intercept_cb cb);
 void a7r3_input_set_fbview_cb(a7r3_key_intercept_cb cb);

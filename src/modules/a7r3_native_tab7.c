@@ -23,6 +23,7 @@
 #include "a7r3_perf_fix.h"
 #include "a7r3_rear_lcd60.h"
 #include "a7r3_double_exp.h"
+#include "a7r3_liro.h"
 #include "a7r3_config.h"
 #include "a7r3_sys.h"
 
@@ -157,7 +158,8 @@
 #define PROC_ID_EXT_DEXP_CLEAR       0x7f55
 #define PROC_ID_EXT_DEXP_BROWSE      0x7f56
 #define PROC_ID_EXT_DEXP_HIDEKEY     0x7f57
-#define PROC_ID_EXT_MAX              0x7f5f
+#define PROC_ID_EXT_LIRO_MENU        0x7f60
+#define PROC_ID_EXT_MAX              0x7f60
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -393,6 +395,8 @@
 #define STR_SYN_DEXP_HK_BASE      0x7f010530u /* 6 items */
 #define STR_SYN_RADIAL_SHORTCUT_T 0x7f0104e0u
 #define STR_SYN_RADIAL_SHORTCUT_G 0x7f0104e1u
+#define STR_SYN_LIRO_MENU_T       0x7f010540u
+#define STR_SYN_LIRO_MENU_G       0x7f010541u
 
 /* Exact 40-byte A7R3 CmnViewSettingNode layout */
 struct cmn_setting_prop_rec {
@@ -529,7 +533,7 @@ static const struct cmn_setting_props g_page3_props = { g_page3_recs, 3 };
 static const struct cmn_setting_prop_rec g_page4_recs[] = {
     { 0x00, 0, STR_SYN_TAB_TITLE },
     { 0x06, 0, STR_SYN_TAB_TITLE },
-    { 0x0b, 1, 4u },
+    { 0x0b, 1, 7u },
 };
 static const struct cmn_setting_props g_page4_props = { g_page4_recs, 3 };
 
@@ -615,6 +619,7 @@ DECL_TOGGLE_ITEM(g_p4_lexp,     STR_SYN_LEXP_T,     STR_SYN_LEXP_G,     PROC_ID_
 DECL_TOGGLE_ITEM(g_p4_pbwave,   STR_SYN_PBWAVE_T,   STR_SYN_PBWAVE_G,   PROC_ID_EXT_PB_WAVE)
 DECL_TOGGLE_ITEM(g_p4_lvwave,   STR_SYN_LVWAVE_T,   STR_SYN_LVWAVE_G,   PROC_ID_EXT_LV_WAVE)
 DECL_TOGGLE_ITEM(g_p4_radial_key, STR_SYN_RADIAL_SHORTCUT_T, STR_SYN_RADIAL_SHORTCUT_G, PROC_ID_EXT_RADIAL_SHORTCUT)
+DECL_TOGGLE_ITEM(g_p4_liro,     STR_SYN_LIRO_MENU_T, STR_SYN_LIRO_MENU_G, PROC_ID_EXT_LIRO_MENU)
 DECL_TOGGLE_ITEM(g_p4_wifi5g,   STR_SYN_WIFI5G_T,   STR_SYN_WIFI5G_G,   PROC_ID_EXT_WIFI5G)
 DECL_TOGGLE_ITEM(g_p4_lut_hl,   STR_SYN_LUT_HL_T,   STR_SYN_LUT_HL_G,   PROC_ID_EXT_LUT_HIGHLIGHTS)
 DECL_TOGGLE_ITEM(g_p4_lut_sh,   STR_SYN_LUT_SH_T,   STR_SYN_LUT_SH_G,   PROC_ID_EXT_LUT_SHADOWS)
@@ -691,6 +696,8 @@ DECL_OPT_REC(g_opt_on_fb_grp,   SONY_STR_ON,  STR_SYN_FB_GRP_G,    SONY_ICON_ON,
 DECL_OPT_REC(g_opt_off_fb_grp,  SONY_STR_OFF, STR_SYN_FB_GRP_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
 DECL_OPT_REC(g_opt_on_fb_hud,   SONY_STR_ON,  STR_SYN_FB_HUD_G,    SONY_ICON_ON,  SONY_STAT_ON,  0u)
 DECL_OPT_REC(g_opt_off_fb_hud,  SONY_STR_OFF, STR_SYN_FB_HUD_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
+DECL_OPT_REC(g_opt_on_liro,     SONY_STR_ON,  STR_SYN_LIRO_MENU_G, SONY_ICON_ON,  SONY_STAT_ON,  0u)
+DECL_OPT_REC(g_opt_off_liro,    SONY_STR_OFF, STR_SYN_LIRO_MENU_G, SONY_ICON_OFF, SONY_STAT_OFF, 1u)
 DECL_OPT_REC(g_opt_on_vid_en,   SONY_STR_ON,  STR_SYN_VID_EN_G,    SONY_ICON_ON,  SONY_STAT_ON,  0u)
 DECL_OPT_REC(g_opt_off_vid_en,  SONY_STR_OFF, STR_SYN_VID_EN_G,    SONY_ICON_OFF, SONY_STAT_OFF, 1u)
 DECL_OPT_REC(g_opt_on_perf,     SONY_STR_ON,  STR_SYN_PERF_G,       SONY_ICON_ON,  SONY_STAT_ON,  0u)
@@ -917,7 +924,7 @@ static struct cmn_setting_props g_ev_hold_opt_props[A7R3_EV_HOLD_COUNT];
 static struct cmn_setting_node g_ev_hold_opt_nodes[A7R3_EV_HOLD_COUNT];
 static void *g_ev_hold_opt_ptrs[A7R3_EV_HOLD_COUNT];
 
-static struct cmn_setting_node g_opt_nodes_onoff[32];
+static struct cmn_setting_node g_opt_nodes_onoff[34];
 static void *g_ev_opt_ptrs[2]         = { &g_opt_nodes_onoff[0],  &g_opt_nodes_onoff[1] };
 static void *g_dh_opt_ptrs[2]         = { &g_opt_nodes_onoff[2],  &g_opt_nodes_onoff[3] };
 static void *g_tch_opt_ptrs[2]        = { &g_opt_nodes_onoff[4],  &g_opt_nodes_onoff[5] };
@@ -926,6 +933,7 @@ static void *g_aspect43_opt_ptrs[2]   = { &g_opt_nodes_onoff[8],  &g_opt_nodes_o
 static void *g_fb_ret_opt_ptrs[2]     = { &g_opt_nodes_onoff[10], &g_opt_nodes_onoff[11] };
 static void *g_fb_grp_opt_ptrs[2]     = { &g_opt_nodes_onoff[12], &g_opt_nodes_onoff[13] };
 static void *g_fb_hud_opt_ptrs[2]     = { &g_opt_nodes_onoff[30], &g_opt_nodes_onoff[31] };
+static void *g_liro_opt_ptrs[2]       = { &g_opt_nodes_onoff[32], &g_opt_nodes_onoff[33] };
 static void *g_vid_en_opt_ptrs[2]     = { &g_opt_nodes_onoff[14], &g_opt_nodes_onoff[15] };
 static void *g_perf_opt_ptrs[2]       = { &g_opt_nodes_onoff[16], &g_opt_nodes_onoff[17] };
 static void *g_lutview_s1_opt_ptrs[2] = { &g_opt_nodes_onoff[18], &g_opt_nodes_onoff[19] };
@@ -1033,10 +1041,11 @@ static void *g_sub_dexp_ptrs[7] = {
 static struct cmn_setting_node g_sub_dexp_page;
 static void *g_sub_dexp_page_ptrs[1] = { &g_sub_dexp_page };
 
-static struct cmn_setting_node g_p4_nodes[6];
-static void *g_p4_ptrs[6] = {
+static struct cmn_setting_node g_p4_nodes[7];
+static void *g_p4_ptrs[7] = {
     &g_p4_nodes[0], &g_p4_nodes[1], &g_p4_nodes[2],
-    &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5]
+    &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5],
+    &g_p4_nodes[6]
 };
 
 /* 相册显示增强二级菜单：相册焦点 + 波形图 */
@@ -1183,7 +1192,7 @@ static void init_seq_opt_table(unsigned node_vptr,
 static void build_native_tree_nodes(unsigned node_vptr)
 {
     unsigned i;
-    static const struct cmn_setting_props *const onoff_props[32] = {
+    static const struct cmn_setting_props *const onoff_props[34] = {
         &g_opt_on_ev_props,        &g_opt_off_ev_props,
         &g_opt_on_dh_props,        &g_opt_off_dh_props,
         &g_opt_on_tch_props,       &g_opt_off_tch_props,
@@ -1200,9 +1209,10 @@ static void build_native_tree_nodes(unsigned node_vptr)
         &g_opt_on_rlcd60_props,    &g_opt_off_rlcd60_props,
         &g_opt_on_rec_frame_props, &g_opt_off_rec_frame_props,
         &g_opt_on_fb_hud_props,    &g_opt_off_fb_hud_props,
+        &g_opt_on_liro_props,      &g_opt_off_liro_props,
     };
 
-    for (i = 0u; i < 32u; i++)
+    for (i = 0u; i < 34u; i++)
         zero_node(&g_opt_nodes_onoff[i], node_vptr, NULL, 0, onoff_props[i]);
 
     zero_node(&g_fb_dir_nodes[0], node_vptr, NULL, 0, &g_opt_fb_dir_far_props);
@@ -1394,6 +1404,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p4_nodes[3], node_vptr, g_radial_key_ptrs,   A7R3_RADIAL_SHORTCUT_COUNT, &g_p4_radial_key_props);
     zero_node(&g_p4_nodes[4], node_vptr, NULL,                 0, &g_p2_rst_props);
     zero_node(&g_p4_nodes[5], node_vptr, g_sub_dexp_page_ptrs, 1, &g_sub_dexp_root_props);
+    zero_node(&g_p4_nodes[6], node_vptr, g_liro_opt_ptrs,      2, &g_p4_liro_props);
 
     /* Sub-menu: In-camera double exposure (JPEG-only pure-C codec) */
     zero_node(&g_sub_dexp_nodes[0], node_vptr, g_dexp_en_ptrs,    2,                     &g_dexp_en_props);
@@ -1497,7 +1508,7 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
-    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 6, &g_page4_props);
+    zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 7, &g_page4_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 4, &g_tab7_props);
 }
@@ -2080,6 +2091,9 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_DEXP_HK_G:         return "按住此键暂时隐藏第1张重影便于构图，松开恢复显示";
     case STR_SYN_RADIAL_SHORTCUT_T: return "圆盘菜单快捷键";
     case STR_SYN_RADIAL_SHORTCUT_G: return "设置在取景器长按哪个按键呼出圆盘菜单（Fn/MENU/C1~C4，长按 0.45s）";
+    case STR_SYN_LIRO_MENU_T:   return "插灯曝光模拟";
+    case STR_SYN_LIRO_MENU_G:
+        return "开:插TTL灯时取景亮度随快门/光圈/ISO变化，闪光/TTL/HSS正常；关:恢复原厂插灯固定曝光";
     case STR_SYN_LEXP_T:       return "扩展长曝档位";
     case STR_SYN_LEXP_G:
         return a7r3_long_exp_is_ready()
@@ -2436,6 +2450,9 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_REC_FRAME:
             *out_val = a7r3_frame_mask_get_rec_frame() ? 0 : 1;
             return 1;
+        case PROC_ID_EXT_LIRO_MENU:
+            *out_val = a7r3_liro_menu_enabled() ? 0 : 1;
+            return 1;
         default:
             if (proc_id >= PROC_ID_EXT_DCAL_TEMP && proc_id <= PROC_ID_EXT_DCAL_BGAIN) {
                 *out_val = a7r3_display_cal_get_param(proc_id - PROC_ID_EXT_DCAL_TEMP) + 10;
@@ -2483,6 +2500,10 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             break;
         case PROC_ID_EXT_LV_WAVE:
             a7r3_lv_wave_set_mode(val);
+            break;
+        case PROC_ID_EXT_LIRO_MENU:
+            a7r3_liro_menu_set_enabled(val == 0 ? 1 : 0);
+            a7r3_config_mark_dirty_force();
             break;
         case PROC_ID_EXT_DEXP_ENABLE:
             a7r3_dexp_set_enabled(val == 1 ? 1 : 0);

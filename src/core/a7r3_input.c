@@ -111,6 +111,7 @@ static volatile a7r3_key_intercept_cb g_long_exp_cb;
 static volatile a7r3_key_intercept_cb g_panel_cb;
 static volatile a7r3_key_intercept_cb g_shortcut_cb;
 static volatile a7r3_key_intercept_cb g_pbwave_key_cb;
+static volatile a7r3_key_intercept_cb g_liro_cb;
 static volatile a7r3_key_intercept_cb g_fbview_cb;
 static volatile a7r3_key_intercept_cb g_dexp_key_cb;
 static volatile a7r3_key_intercept_cb g_radial_cb;
@@ -252,6 +253,10 @@ static int nm_osal_rcv_hook(unsigned qid, void **msg_out, int timeout)
             if (is_pass) {
                 ((unsigned *)msg)[3] = 0u;
                 a7r3_dsb();
+            }
+            if (g_liro_cb) {
+                a7r3_key_intercept_cb lcb = g_liro_cb;
+                (void)lcb(w[0], w[2]);      /* observer: never swallows */
             }
             if (g_key_intercept_cb) {
                 a7r3_key_intercept_cb icb = g_key_intercept_cb;
@@ -767,6 +772,7 @@ void a7r3_input_remove(void)
     g_panel_cb = NULL;
     g_shortcut_cb = NULL;
     g_pbwave_key_cb = NULL;
+    g_liro_cb = NULL;
     g_fbview_cb = NULL;
     g_dexp_key_cb = NULL;
     g_radial_cb = NULL;
@@ -946,6 +952,12 @@ void a7r3_input_set_panel_cb(a7r3_key_intercept_cb cb)
 void a7r3_input_set_pbwave_key_cb(a7r3_key_intercept_cb cb)
 {
     g_pbwave_key_cb = cb;
+    a7r3_dsb();
+}
+
+void a7r3_input_set_liro_cb(a7r3_key_intercept_cb cb)
+{
+    g_liro_cb = cb;
     a7r3_dsb();
 }
 

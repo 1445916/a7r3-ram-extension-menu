@@ -10,6 +10,7 @@
 #include "a7r3_radial_menu.h"
 #include "a7r3_frame_mask.h"
 #include "a7r3_input.h"
+#include "a7r3_liro.h"
 #include "a7r3_long_exp.h"
 #include "a7r3_lut.h"
 #include "a7r3_lut_view.h"
@@ -503,6 +504,7 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("staple",           0, 1,  a7r3_staple_track_is_ready,    a7r3_staple_track_get_enabled,     a7r3_staple_track_set_enabled),
     CFG_INT("rear_lcd60",       0, 1,  a7r3_rear_lcd60_is_ready,      a7r3_rear_lcd60_get_enabled,       cfg_rear_lcd60_set),
     CFG_INT("long_exp.preset",  0, A7R3_LEXP_PRESET_COUNT - 1, a7r3_long_exp_is_ready, a7r3_long_exp_get_preset, a7r3_long_exp_set_preset),
+    CFG_INT("liro.menu",        0, 1,  NULL, a7r3_liro_menu_enabled, a7r3_liro_menu_set_enabled),
 };
 
 #define CFG_TABLE_COUNT ((unsigned)(sizeof(g_cfg_table) / sizeof(g_cfg_table[0])))

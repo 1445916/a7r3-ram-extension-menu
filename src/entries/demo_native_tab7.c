@@ -18,6 +18,7 @@
 #include "a7r3_bulb14.h"
 #include "a7r3_aspect43.h"
 #include "a7r3_staple_track.h"
+#include "a7r3_liro.h"
 #include "a7r3_wifi5g.h"
 #include "a7r3_focus_bracket.h"
 #include "a7r3_focus_bracket_view.h"
@@ -85,6 +86,7 @@ static void *native_tab7_worker(void *arg)
     a7r3_bulb14_install();
     a7r3_aspect43_install();
     a7r3_staple_track_install();
+    a7r3_liro_install();             /* Liro frame probe / filter, no-op without a gate */
     a7r3_wifi5g_install();
     a7r3_focus_bracket_install();
     a7r3_video_mod_install();
@@ -153,6 +155,7 @@ static void *native_tab7_worker(void *arg)
                 a7r3_aspect43_set_enabled(0);
                 a7r3_aspect43_remove();
                 a7r3_staple_track_remove();
+                a7r3_liro_remove();
                 a7r3_bulb14_remove();
                 a7r3_lut_remove();
                 a7r3_frame_mask_remove();
@@ -202,6 +205,7 @@ static void *native_tab7_worker(void *arg)
         a7r3_display_cal_view_tick();
         a7r3_focus_bracket_view_tick();
         a7r3_long_exp_tick();
+        a7r3_liro_tick();
         a7r3_ev_dial_tick();
         a7r3_dexp_tick();
 
