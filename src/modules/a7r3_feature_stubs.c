@@ -447,5 +447,6 @@ void a7r3_liro_remove(void) {}
 int  a7r3_liro_mode(void) { return 0; }
 int  a7r3_liro_menu_enabled(void) { return 0; }
 void a7r3_liro_menu_set_enabled(int on) { (void)on; }
+void a7r3_liro_menu_clear_phys_latch(void) {}
 int  a7r3_liro_menu_ready(void) { return 0; }
 #endif

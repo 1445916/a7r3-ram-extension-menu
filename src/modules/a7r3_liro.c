@@ -242,7 +242,9 @@ static unsigned long     g_cmd_last_ext;
  * budget, so we suspend the idle unmount until we return to Live View. */
 static volatile int      g_cmd_pb;
 static unsigned          g_cmd_pb_ms;
-static unsigned          g_cmd_ext_ms;
+/* Timestamp of the last genuine 0x4089 frame (written by liro_note on the
+ * libObj thread, read by liro_cmd_drive on the main tick). */
+static volatile unsigned g_cmd_ext_ms;
 /* Physical flash presence, latched from a GENUINE mounted indication before
  * we issue any command.  g_real / g_extst are downstream of our own commands:
  * once we command "unmount" for exposure simulation they both read 0, so they
@@ -764,11 +766,11 @@ static void liro_cmd_drive(unsigned now)
         /* Playback / image review: let the camera own 0x4089.  Snapshot the
          * frame state lazily so the very first tick back in Live View issues
          * an unmount command instead of believing the stale pre-playback
-         * "unmount" state.  g_cmd_ext_ms also prevents a playback frame from
-         * being mistaken for a fresh re-assert on the way out. */
+         * "unmount" state.  g_cmd_pb_ms suppresses trailing playback frames
+         * for 500 ms on the way out. */
         g_cmd_want = -1;
         g_cmd_last_ext = g_cmd_ext_seq;
-        g_cmd_ext_ms = 0;
+        g_cmd_pb_ms = 0;
         g_cmd_tries = 0;
         g_cmd_stuck = 0;
         g_cmd_ms = 0;
@@ -784,9 +786,11 @@ static void liro_cmd_drive(unsigned now)
         g_cmd_stuck = 0;
     }
     if (g_cmd_ext_seq != g_cmd_last_ext &&
-        (unsigned)(now - g_cmd_ext_ms) >= LIRO_CMD_PB_GAP_MS) {
-        /* A genuine frame that did not come from the playback burst changed
-         * Liro's state underneath us: retry even if previously stuck. */
+        (unsigned)(now - g_cmd_ext_ms) >= LIRO_CMD_PB_GAP_MS &&
+        (!g_cmd_pb_ms || (unsigned)(now - g_cmd_pb_ms) >= LIRO_CMD_PB_GAP_MS)) {
+        /* A genuine frame that did not come from the playback burst or its
+         * 500 ms settle window changed Liro's state underneath us: retry even
+         * if previously stuck. */
         g_cmd_last_ext = g_cmd_ext_seq;
         g_cmd_tries = 0;
         g_cmd_stuck = 0;
@@ -794,6 +798,15 @@ static void liro_cmd_drive(unsigned now)
     if (want == g_strobe) {         /* Liro already has the value */
         g_cmd_tries = 0;
         return;
+    }
+    if (g_cmd_pb_ms) {
+        /* Leaving playback: ignore trailing camera frames for 500 ms, then
+         * clear the settle marker so retry/gap timers return to normal. */
+        if ((unsigned)(now - g_cmd_pb_ms) < LIRO_CMD_PB_GAP_MS)
+            return;
+        g_cmd_pb_ms = 0;
+        g_cmd_last_ext = g_cmd_ext_seq;
+        g_cmd_ext_ms = now;
     }
     if (g_cmd_stuck) {
         /* Give a stuck loop another chance; retry faster on the way out of
@@ -822,6 +835,20 @@ static void liro_cmd_drive(unsigned now)
 int a7r3_liro_menu_enabled(void)
 {
     return g_menu_enabled != 0 ? 1 : 0;
+}
+
+/* CONFIG.CFG load restores the user's toggle but must not claim a flash is
+ * physically attached: only a genuine mounted frame or a manual menu toggle
+ * latches g_phys_latched. */
+void a7r3_liro_menu_clear_phys_latch(void)
+{
+    if (!g_phys_frames)
+        g_phys_latched = 0;
+}
+
+int a7r3_liro_menu_ready(void)
+{
+    return g_install_called && g_on ? 1 : 0;
 }
 
 /* Called by the menu toggle: disable the mode 8 gate by restoring Liro to
@@ -916,7 +943,8 @@ static void liro_gate_step(unsigned now, unsigned *last_st_ms)
                      * ignore any trailing playback frame so it does not reset
                      * our retry budget. */
                     g_cmd_pb_ms = now + 1u;
-                    g_cmd_ext_ms = now + LIRO_CMD_PB_GAP_MS;
+                    g_cmd_last_ext = g_cmd_ext_seq;
+                    g_cmd_ext_ms = now;
                     g_cmd_stuck = 0;
                     g_cmd_tries = 0;
                 }
@@ -1103,7 +1131,7 @@ static void liro_write_report(void)
     len = a7r3_txt_dec(g_rep, cap, len, g_cmd_tries);
     len = a7r3_txt_put(g_rep, cap, len, " eframe=");
     len = a7r3_txt_dec(g_rep, cap, len, (unsigned)g_cmd_ext_seq);
-    len = a7r3_txt_put(g_rep, cap, len, " strobe=");
+    len = a7r3_txt_put(g_rep, cap, len, " strobe= ");
     len = liro_put_int(g_rep, cap, len, g_strobe);
     len = a7r3_txt_put(g_rep, cap, len, "menu=");
     len = liro_put_int(g_rep, cap, len, g_menu_enabled);
@@ -1443,7 +1471,9 @@ void a7r3_liro_tick(void)
     g_last_total = total;
     g_last_inj = g_inj_ok + g_inj_fail;
     last_cmd = g_cmd_ok + g_cmd_fail + g_cmd_noif;
-    if (g_sd_writes < LIRO_SD_MAX) {
+    /* Diagnostic report is for gate-mode probing only; production mode 8
+     * must not write A7R3EXT\LIRO.TXT to the SD card. */
+    if (liro_read_gate() >= 0 && g_sd_writes < LIRO_SD_MAX) {
         liro_write_report();
         g_sd_writes++;
     }

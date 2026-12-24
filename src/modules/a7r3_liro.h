@@ -51,6 +51,7 @@ void a7r3_liro_remove(void);
 int  a7r3_liro_mode(void);      /* current gate mode, 0 when nothing is hooked */
 int  a7r3_liro_menu_enabled(void);
 void a7r3_liro_menu_set_enabled(int on);
+void a7r3_liro_menu_clear_phys_latch(void);
 int  a7r3_liro_menu_ready(void);
 
 #endif /* A7R3_LIRO_H */

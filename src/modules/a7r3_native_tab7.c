@@ -538,8 +538,8 @@ static const struct cmn_setting_prop_rec g_page4_recs[] = {
 static const struct cmn_setting_props g_page4_props = { g_page4_recs, 3 };
 
 static const struct cmn_setting_prop_rec g_page5_recs[] = {
-    { 0x00, 0, STR_SYN_LIRO_MENU_T },
-    { 0x06, 0, STR_SYN_LIRO_MENU_G },
+    { 0x00, 0, STR_SYN_TAB_TITLE },
+    { 0x06, 0, STR_SYN_TAB_TITLE },
     { 0x0b, 1, 5u },
 };
 static const struct cmn_setting_props g_page5_props = { g_page5_recs, 3 };
@@ -2785,6 +2785,8 @@ static int mgr_is_grayout_hook(void *mgr, int proc_id)
         return 1;
     if (proc_id == PROC_ID_EXT_LONG_EXP && !a7r3_long_exp_is_ready())
         return 1;
+    if (proc_id == PROC_ID_EXT_LIRO_MENU && !a7r3_liro_menu_ready())
+        return 1;
     if (proc_id == PROC_ID_EXT_EV_HOLD_KEY &&
         (!a7r3_ev_dial_is_ready() || !a7r3_input_get_ev_dial_shield()))
         return 1;
@@ -2826,6 +2828,8 @@ static int mgr_is_grayout_val_hook(void *mgr, int proc_id, int val)
     if (proc_id == PROC_ID_EXT_PERF_FIX && !a7r3_perf_fix_is_ready())
         return 1;
     if (proc_id == PROC_ID_EXT_LONG_EXP && !a7r3_long_exp_is_ready())
+        return 1;
+    if (proc_id == PROC_ID_EXT_LIRO_MENU && !a7r3_liro_menu_ready())
         return 1;
     if (proc_id == PROC_ID_EXT_EV_HOLD_KEY &&
         (!a7r3_ev_dial_is_ready() || !a7r3_input_get_ev_dial_shield()))

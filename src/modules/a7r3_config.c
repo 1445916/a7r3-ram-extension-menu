@@ -419,6 +419,15 @@ DECL_DCAL_PARAM_WRAPPERS(rgain, A7R3_DCAL_PARAM_RGAIN)
 DECL_DCAL_PARAM_WRAPPERS(ggain, A7R3_DCAL_PARAM_GGAIN)
 DECL_DCAL_PARAM_WRAPPERS(bgain, A7R3_DCAL_PARAM_BGAIN)
 
+/* CONFIG.CFG load applies liro.menu without implying a flash is mounted;
+ * only the menu toggle itself latches physical flash presence. */
+static void cfg_liro_menu_set(int on)
+{
+    a7r3_liro_menu_set_enabled(on);
+    if (g_cfg_loading && a7r3_liro_menu_enabled())
+        a7r3_liro_menu_clear_phys_latch();
+}
+
 /* =========================================================================
  * Declarative Parameter Table (ordered strictly by runtime dependency!)
  * ========================================================================= */
@@ -504,7 +513,7 @@ static const struct a7r3_cfg_entry g_cfg_table[] = {
     CFG_INT("staple",           0, 1,  a7r3_staple_track_is_ready,    a7r3_staple_track_get_enabled,     a7r3_staple_track_set_enabled),
     CFG_INT("rear_lcd60",       0, 1,  a7r3_rear_lcd60_is_ready,      a7r3_rear_lcd60_get_enabled,       cfg_rear_lcd60_set),
     CFG_INT("long_exp.preset",  0, A7R3_LEXP_PRESET_COUNT - 1, a7r3_long_exp_is_ready, a7r3_long_exp_get_preset, a7r3_long_exp_set_preset),
-    CFG_INT("liro.menu",        0, 1,  NULL, a7r3_liro_menu_enabled, a7r3_liro_menu_set_enabled),
+    CFG_INT("liro.menu",        0, 1,  NULL, a7r3_liro_menu_enabled, cfg_liro_menu_set),
 };
 
 #define CFG_TABLE_COUNT ((unsigned)(sizeof(g_cfg_table) / sizeof(g_cfg_table[0])))
