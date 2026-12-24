@@ -942,7 +942,7 @@ static void liro_gate_step(unsigned now, unsigned *last_st_ms)
                      * settle before we re-issue the unmount command, and
                      * ignore any trailing playback frame so it does not reset
                      * our retry budget. */
-                    g_cmd_pb_ms = now + 1u;
+                    g_cmd_pb_ms = now;
                     g_cmd_last_ext = g_cmd_ext_seq;
                     g_cmd_ext_ms = now;
                     g_cmd_stuck = 0;
